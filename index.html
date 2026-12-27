@@ -120,7 +120,7 @@
         <button id="btn-backup-menu" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:opacity-90 transition cursor-pointer" title="Daten sichern oder wiederherstellen">
           JSON Backup
         </button>
-        <input id="global-pdf-input" type="file" accept=".pdf,application/pdf,.csv,text/csv" multiple class="hidden" />
+        <input id="global-pdf-input" type="file" accept=".pdf,application/pdf,.csv,text/csv" multiple class="sr-only" />
         <input id="json-import-input" type="file" accept=".json,application/json" class="hidden" />
       </div>
     </header>
@@ -919,7 +919,8 @@
   // =========================================================================
   // 2. STATE MANAGEMENT
   // =========================================================================
-  let state = loadState();
+  let state;
+  state = loadState();
   let ui = {
     activeTab: 'overview',
     overviewPeriod: 'all',
