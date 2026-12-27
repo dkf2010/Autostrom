@@ -1,0 +1,2715 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LadeCheck — E-Auto Lade- & Tarifanalyse</title>
+  <meta name="description" content="Lade PDF-Rechnungen deiner E-Auto-Ladevorgänge hoch, visualisiere Ladesäulen und Anbieter und vergleiche Tarife im Was-wäre-wenn-Simulator." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    
+    :root {
+      --background: #f8fafc;
+      --foreground: #0f172a;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --primary: #0f766e;
+      --primary-foreground: #ffffff;
+      --secondary: #f1f5f9;
+      --secondary-foreground: #0f172a;
+      --muted-foreground: #64748b;
+      --success: #15803d;
+      --warning: #b45309;
+      --error: #dc2626;
+      --chart-1: #0f766e;
+      --chart-2: #2563eb;
+      --chart-3: #d97706;
+      --chart-4: #0891b2;
+      --chart-5: #4f46e5;
+    }
+    html[data-theme="dark"] {
+      --background: #0b1120;
+      --foreground: #f1f5f9;
+      --card: #111827;
+      --border: #1e293b;
+      --primary: #14b8a6;
+      --primary-foreground: #042f2e;
+      --secondary: #1e293b;
+      --secondary-foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --success: #4ade80;
+      --warning: #fbbf24;
+      --error: #f87171;
+      --chart-1: #14b8a6;
+      --chart-2: #60a5fa;
+      --chart-3: #fbbf24;
+      --chart-4: #22d3ee;
+      --chart-5: #818cf8;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      font-size: 14px;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    .tab-btn {
+      transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
+    }
+    .dropzone-active {
+      border-color: var(--primary) !important;
+      background-color: color-mix(in srgb, var(--primary) 10%, transparent) !important;
+    }
+    .card-surface {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    .bar-fill {
+      transition: width 350ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .num {
+      font-variant-numeric: tabular-nums;
+    }
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+    input, select, textarea {
+      background: var(--background);
+      color: var(--foreground);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 22%, transparent);
+    }
+    .modal-backdrop {
+      background: rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(3px);
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen">
+  <div id="app" class="max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5">
+
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style="background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary);">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-lg sm:text-xl font-semibold tracking-tight truncate">LadeCheck</h1>
+          <p class="text-xs text-[var(--muted-foreground)] truncate">E-Auto Ladeanalyse, PDF-Rechnungsimport &amp; Was-wäre-wenn Tarifvergleich</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btn-header-upload" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+          PDF hochladen
+        </button>
+        <button id="btn-manual-session" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-90 transition cursor-pointer">
+          + Ladung
+        </button>
+        <button id="btn-theme-toggle" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:opacity-90 transition cursor-pointer" title="Hell-/Dunkelmodus umschalten">Theme</button>
+        <button id="btn-backup-menu" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:opacity-90 transition cursor-pointer" title="Daten sichern oder wiederherstellen">
+          JSON Backup
+        </button>
+        <input id="global-pdf-input" type="file" accept=".pdf,application/pdf,.csv,text/csv" multiple class="hidden" />
+        <input id="json-import-input" type="file" accept=".json,application/json" class="hidden" />
+      </div>
+    </header>
+
+    <!-- Demo Banner (shown when demo data is active) -->
+    <div id="demo-banner" class="hidden flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-2.5 rounded-xl border border-[var(--border)] text-xs" style="background: color-mix(in srgb, var(--primary) 8%, var(--card));">
+      <div class="flex items-center gap-2 text-[var(--foreground)]">
+        <span class="font-semibold" style="color: var(--primary);">Demo-Modus:</span>
+        <span>Du siehst realistische Beispieldaten (4 Monate, 22 Ladevorgänge). Lade deine eigenen PDF-Rechnungen hoch oder leere die Daten.</span>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btn-clear-demo" type="button" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:opacity-85 cursor-pointer font-medium">Leeren &amp; neu starten</button>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="hidden fixed bottom-4 right-4 z-50 max-w-sm px-4 py-3 rounded-xl shadow-lg border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--foreground)] flex items-center gap-2.5"></div>
+
+    <!-- Navigation Tabs -->
+    <nav class="flex items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-[var(--border)] pb-0" aria-label="Hauptnavigation">
+      <button data-tab="overview" class="tab-btn px-3.5 py-2.5 text-xs sm:text-sm font-medium border-b-2 cursor-pointer" id="tab-overview">Übersicht</button>
+      <button data-tab="sessions" class="tab-btn px-3.5 py-2.5 text-xs sm:text-sm font-medium border-b-2 cursor-pointer" id="tab-sessions">Ladevorgänge &amp; PDF-Import</button>
+      <button data-tab="tariffs" class="tab-btn px-3.5 py-2.5 text-xs sm:text-sm font-medium border-b-2 cursor-pointer" id="tab-tariffs">Anbieter &amp; Tarife</button>
+      <button data-tab="compare" class="tab-btn px-3.5 py-2.5 text-xs sm:text-sm font-medium border-b-2 cursor-pointer" id="tab-compare">Was-wäre-wenn Vergleich</button>
+    </nav>
+
+    <!-- TAB 1: OVERVIEW -->
+    <section id="panel-overview" class="space-y-5">
+      <!-- Timeframe filter row -->
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex flex-wrap items-center gap-2">
+          <label for="overview-period" class="text-[var(--muted-foreground)]">Zeitraum:</label>
+          <select id="overview-period" class="px-2.5 py-1.5">
+            <option value="all">Gesamter Zeitraum</option>
+          </select>
+          <select id="overview-type-filter" class="px-2.5 py-1.5">
+            <option value="all">Alle Ladearten (AC &amp; DC)</option>
+            <option value="AC">Nur AC</option>
+            <option value="DC">Nur DC / HPC</option>
+          </select>
+        </div>
+        <span id="overview-period-note" class="text-[var(--muted-foreground)]"></span>
+      </div>
+
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="card-surface p-4 space-y-1">
+          <div class="text-xs text-[var(--muted-foreground)]">Gesamtkosten (inkl. Grundgebühr)</div>
+          <div id="kpi-total-cost" class="text-xl sm:text-2xl font-semibold num">0,00 €</div>
+          <div id="kpi-cost-sub" class="text-xs text-[var(--muted-foreground)] num">davon 0,00 € Grundgebühr</div>
+        </div>
+        <div class="card-surface p-4 space-y-1">
+          <div class="text-xs text-[var(--muted-foreground)]">Geladene Energie</div>
+          <div id="kpi-total-kwh" class="text-xl sm:text-2xl font-semibold num">0,0 kWh</div>
+          <div id="kpi-kwh-sub" class="text-xs text-[var(--muted-foreground)] num">0 Vorgänge</div>
+        </div>
+        <div class="card-surface p-4 space-y-1">
+          <div class="text-xs text-[var(--muted-foreground)]">Effektiver Ø-Preis</div>
+          <div id="kpi-avg-price" class="text-xl sm:text-2xl font-semibold num">0,00 €/kWh</div>
+          <div id="kpi-avg-sub" class="text-xs text-[var(--muted-foreground)] num">ohne Grundgebühr: 0,00 €/kWh</div>
+        </div>
+        <div class="card-surface p-4 space-y-1">
+          <div class="text-xs text-[var(--muted-foreground)]">Bestes Sparpotenzial</div>
+          <div id="kpi-best-savings" class="text-xl sm:text-2xl font-semibold num" style="color: var(--success);">—</div>
+          <div id="kpi-savings-sub" class="text-xs text-[var(--muted-foreground)] truncate">Im Was-wäre-wenn Vergleich</div>
+        </div>
+      </div>
+
+      <!-- Charts Row 1: Providers (MSP) & Operators (CPO) -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="card-surface p-4 space-y-3 min-w-0">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold">Ladeanbieter (Abrechnung / MSP)</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">Über welche Anbieter du abgerechnet hast</p>
+            </div>
+            <div class="inline-flex rounded-lg border border-[var(--border)] p-0.5 text-xs bg-[var(--background)]">
+              <button data-metric="cost" class="msp-metric-btn px-2 py-1 rounded-md font-medium cursor-pointer">€</button>
+              <button data-metric="kwh" class="msp-metric-btn px-2 py-1 rounded-md font-medium cursor-pointer">kWh</button>
+            </div>
+          </div>
+          <div id="chart-msp" class="space-y-2.5"></div>
+        </div>
+
+        <div class="card-surface p-4 space-y-3 min-w-0">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold">Ladesäulenbetreiber (CPO / Säulen)</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">An welchen Ladesäulen-Netzen du tatsächlich standst</p>
+            </div>
+            <div class="inline-flex rounded-lg border border-[var(--border)] p-0.5 text-xs bg-[var(--background)]">
+              <button data-metric="kwh" class="cpo-metric-btn px-2 py-1 rounded-md font-medium cursor-pointer">kWh</button>
+              <button data-metric="count" class="cpo-metric-btn px-2 py-1 rounded-md font-medium cursor-pointer">Anzahl</button>
+            </div>
+          </div>
+          <div id="chart-cpo" class="space-y-2.5"></div>
+        </div>
+      </div>
+
+      <!-- Charts Row 2: Monthly Trend & Top Stations -->
+      <div class="grid grid-cols-1 lg:grid-cols-5 gap-4">
+        <div class="card-surface p-4 space-y-3 lg:col-span-3 min-w-0">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold">Monatlicher Verlauf (AC vs. DC)</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">Geladene kWh und Kosten pro Monat</p>
+            </div>
+            <div class="flex items-center gap-3 text-xs text-[var(--muted-foreground)]">
+              <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background: var(--chart-1);"></span>DC / HPC</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background: var(--chart-2);"></span>AC</span>
+            </div>
+          </div>
+          <div id="chart-monthly" class="w-full overflow-x-auto"></div>
+        </div>
+
+        <div class="card-surface p-4 space-y-3 lg:col-span-2 min-w-0">
+          <div>
+            <h2 class="text-sm font-semibold">Häufigste Ladesäulen / Standorte</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Deine Top-Ladepunkte nach Energie</p>
+          </div>
+          <div id="top-stations-list" class="space-y-2"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: SESSIONS & PDF UPLOAD -->
+    <section id="panel-sessions" class="hidden space-y-4">
+      <!-- PDF Dropzone -->
+      <div id="pdf-dropzone" class="card-surface border-dashed border-2 p-6 text-center space-y-2 cursor-pointer transition hover:border-[var(--primary)]">
+        <div class="w-10 h-10 mx-auto rounded-full flex items-center justify-center" style="background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary);">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+        </div>
+        <div class="text-sm font-semibold">PDF-Rechnungen oder CSV hier ablegen oder klicken</div>
+        <p class="text-xs text-[var(--muted-foreground)] max-w-xl mx-auto">
+          100 % lokal im Browser — deine Rechnungen verlassen dein Gerät nicht. Erkennt automatisch EnBW mobility+, Ionity, Tesla Supercharger, EWE Go, Maingau, Aral pulse, Shell Recharge, Fastned, Stadtwerke u.v.m.
+        </p>
+        <div class="pt-1 flex flex-wrap justify-center gap-2">
+          <button id="btn-dropzone-pick" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Dateien auswählen</button>
+          <button id="btn-paste-text" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] cursor-pointer">Rechnungstext einfügen</button>
+        </div>
+      </div>
+
+      <!-- Filter & Actions Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+          <input id="sessions-search" type="search" placeholder="Suche nach Standort, Betreiber, Anbieter..." class="px-3 py-1.5 w-full sm:w-64" />
+          <select id="sessions-filter-provider" class="px-2.5 py-1.5">
+            <option value="all">Alle Anbieter</option>
+          </select>
+          <select id="sessions-filter-type" class="px-2.5 py-1.5">
+            <option value="all">AC &amp; DC</option>
+            <option value="AC">AC</option>
+            <option value="DC">DC / HPC</option>
+          </select>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-add-session-2" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">+ Ladevorgang</button>
+          <button id="btn-export-csv" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--card)] border border-[var(--border)] cursor-pointer">CSV Export</button>
+        </div>
+      </div>
+
+      <!-- Sessions Table -->
+      <div class="card-surface overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]" style="background: color-mix(in srgb, var(--secondary) 50%, transparent);">
+                <th class="py-2.5 px-3 font-medium">Datum</th>
+                <th class="py-2.5 px-3 font-medium">Anbieter (MSP)</th>
+                <th class="py-2.5 px-3 font-medium">Ladesäulenbetreiber (CPO)</th>
+                <th class="py-2.5 px-3 font-medium">Standort</th>
+                <th class="py-2.5 px-3 font-medium">Art</th>
+                <th class="py-2.5 px-3 font-medium text-right">kWh</th>
+                <th class="py-2.5 px-3 font-medium text-right">Dauer</th>
+                <th class="py-2.5 px-3 font-medium text-right">Kosten</th>
+                <th class="py-2.5 px-3 font-medium text-right">€/kWh</th>
+                <th class="py-2.5 px-3 font-medium text-right">Aktion</th>
+              </tr>
+            </thead>
+            <tbody id="sessions-tbody" class="divide-y divide-[var(--border)]"></tbody>
+          </table>
+        </div>
+        <div id="sessions-empty" class="hidden p-8 text-center text-xs text-[var(--muted-foreground)]">
+          Noch keine Ladevorgänge vorhanden. Lade eine PDF-Rechnung hoch oder lege einen Vorgang manuell an.
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: TARIFFS & PROVIDERS -->
+    <section id="panel-tariffs" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-semibold">Deine Ladeanbieter &amp; Vergleichstarife</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">Hinterlege deine aktuellen Tarife (inkl. Grundgebühr &amp; Bedingungen) und füge Vergleichsanbieter hinzu.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="tariff-template-select" class="px-2.5 py-1.5 text-xs">
+            <option value="">+ Vorlage hinzufügen...</option>
+          </select>
+          <button id="btn-new-tariff" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">+ Eigener Tarif</button>
+        </div>
+      </div>
+
+      <!-- Current Tariffs -->
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Meine aktuellen Anbieter (fließen in Ist-Grundgebühr ein)</h3>
+          <span id="current-fee-sum" class="text-xs font-medium num"></span>
+        </div>
+        <div id="current-tariffs-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      </div>
+
+      <!-- Comparison Tariffs -->
+      <div class="space-y-2.5">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Vergleichsanbieter (für Was-wäre-wenn Analyse)</h3>
+        <div id="compare-tariffs-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: WHAT-IF COMPARISON -->
+    <section id="panel-compare" class="hidden space-y-5">
+      <!-- Simulation Controls -->
+      <div class="card-surface p-4 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-semibold">Was-wäre-wenn Preisvergleich</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Berechnet deine tatsächlichen Ladevorgänge gegen alle hinterlegten Tarife — inkl. Grundgebühr, Eigennetz vs. Roaming, Ionity-Sonderpreisen und Blockiergebühr.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <label for="compare-months" class="text-[var(--muted-foreground)]">Grundgebühr-Monate:</label>
+            <input id="compare-months" type="number" min="1" max="36" step="1" class="w-16 px-2 py-1 text-right num" />
+            <button id="btn-scale-year" type="button" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:opacity-85 cursor-pointer" title="Auf 12 Monate hochrechnen">Auf 12 Mo. skalieren</button>
+          </div>
+        </div>
+
+        <!-- What-if routing slider -->
+        <div class="pt-3 border-t border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div class="space-y-0.5">
+            <div class="font-medium">Was-wäre-wenn: Bewusster im Eigennetz laden</div>
+            <div class="text-[var(--muted-foreground)]">Simuliere, dass du einen Teil deiner Fremdnetz-Ladungen (Roaming) stattdessen an Säulen des jeweiligen Anbieters lädst.</div>
+          </div>
+          <div class="flex items-center gap-3 shrink-0">
+            <input id="whatif-own-shift" type="range" min="0" max="100" step="10" value="0" class="w-36 accent-[var(--primary)]" />
+            <span id="whatif-own-shift-label" class="font-mono num font-semibold w-10 text-right">0 %</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recommendation Hero Cards -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3" id="compare-summary-cards"></div>
+
+      <!-- Visual Comparison Bar Chart -->
+      <div class="card-surface p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-semibold">Gesamtkosten-Vergleich (Einzelanbieter &amp; optimaler 2er-Mix)</h3>
+            <p class="text-xs text-[var(--muted-foreground)]">Sortiert vom günstigsten zum teuersten Szenario (Energie + Grundgebühr + eventuelle Blockiergebühr)</p>
+          </div>
+          <span id="compare-baseline-badge" class="text-xs px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] num"></span>
+        </div>
+        <div id="compare-bars" class="space-y-3"></div>
+      </div>
+
+      <!-- Optimal Mix Breakdown -->
+      <div id="optimal-mix-card" class="card-surface p-4 space-y-3"></div>
+
+      <!-- Session-by-Session What-If Inspector -->
+      <div class="card-surface p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-semibold">Detailvergleich pro Ladevorgang</h3>
+            <p class="text-xs text-[var(--muted-foreground)]">Prüfe genau, welcher Tarif bei welchem Ladevorgang günstiger oder teurer wäre</p>
+          </div>
+          <select id="inspector-tariff-select" class="px-2.5 py-1.5 text-xs"></select>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                <th class="py-2 px-2.5 font-medium">Datum</th>
+                <th class="py-2 px-2.5 font-medium">Säule / Betreiber</th>
+                <th class="py-2 px-2.5 font-medium">Art</th>
+                <th class="py-2 px-2.5 font-medium text-right">kWh</th>
+                <th class="py-2 px-2.5 font-medium text-right">Ist-Kosten</th>
+                <th class="py-2 px-2.5 font-medium">Tarif-Logik</th>
+                <th class="py-2 px-2.5 font-medium text-right">Neu</th>
+                <th class="py-2 px-2.5 font-medium text-right">Differenz</th>
+              </tr>
+            </thead>
+            <tbody id="inspector-tbody" class="divide-y divide-[var(--border)]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- MODAL: PDF / TEXT IMPORT REVIEW -->
+  <div id="modal-import" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-3 sm:p-6">
+    <div class="card-surface w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-[var(--border)]">
+        <div>
+          <h3 class="text-sm font-semibold">Rechnungsimport prüfen</h3>
+          <p id="import-subtitle" class="text-xs text-[var(--muted-foreground)]">Erkannte Ladevorgänge kontrollieren und bei Bedarf anpassen</p>
+        </div>
+        <button id="btn-close-import" type="button" class="text-xs px-2.5 py-1 rounded-md border border-[var(--border)] cursor-pointer">Schließen</button>
+      </div>
+      <div class="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
+        <!-- Paste mode area -->
+        <div id="import-paste-box" class="hidden space-y-2">
+          <label for="paste-raw-input" class="text-xs font-medium block">Rechnungstext hier einfügen (z.B. aus PDF kopiert):</label>
+          <textarea id="paste-raw-input" rows="5" class="w-full p-2.5 font-mono text-xs" placeholder="Beispiel:&#10;EnBW mobility+ Rechnung&#10;12.11.2026  EnBW Ladepark Kamener Kreuz  DC  48,20 kWh  00:32  23,62 €"></textarea>
+          <div class="flex justify-end">
+            <button id="btn-parse-pasted" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Text analysieren</button>
+          </div>
+        </div>
+
+        <div id="import-status-banner" class="hidden px-3.5 py-2.5 rounded-lg text-xs border border-[var(--border)]"></div>
+
+        <!-- Editable extracted sessions -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold">Erkannte Ladevorgänge (<span id="import-count">0</span>)</span>
+            <button id="btn-import-add-row" type="button" class="text-xs px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] cursor-pointer">+ Zeile hinzufügen</button>
+          </div>
+          <div class="overflow-x-auto border border-[var(--border)] rounded-lg">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                  <th class="py-2 px-2">Datum</th>
+                  <th class="py-2 px-2">Anbieter (MSP)</th>
+                  <th class="py-2 px-2">Betreiber (CPO)</th>
+                  <th class="py-2 px-2">Standort</th>
+                  <th class="py-2 px-2">Art</th>
+                  <th class="py-2 px-2">kWh</th>
+                  <th class="py-2 px-2">Min</th>
+                  <th class="py-2 px-2">Kosten €</th>
+                  <th class="py-2 px-2"></th>
+                </tr>
+              </thead>
+              <tbody id="import-preview-tbody" class="divide-y divide-[var(--border)]"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Collapsible raw extracted text -->
+        <details id="import-raw-details" class="text-xs border border-[var(--border)] rounded-lg p-3 bg-[var(--background)]">
+          <summary class="cursor-pointer font-medium text-[var(--muted-foreground)]">Extrahierten Rohtext aus PDF anzeigen (zur Kontrolle)</summary>
+          <pre id="import-raw-text" class="mt-2 whitespace-pre-wrap font-mono text-xs text-[var(--muted-foreground)] max-h-48 overflow-y-auto"></pre>
+        </details>
+      </div>
+      <div class="flex items-center justify-between gap-2 px-5 py-3.5 border-t border-[var(--border)]">
+        <label class="inline-flex items-center gap-2 text-xs text-[var(--muted-foreground)] cursor-pointer">
+          <input id="import-replace-demo" type="checkbox" checked class="accent-[var(--primary)]" />
+          Beispieldaten beim Import ersetzen (falls aktiv)
+        </label>
+        <div class="flex items-center gap-2">
+          <button id="btn-cancel-import" type="button" class="px-3.5 py-1.5 rounded-lg text-xs border border-[var(--border)] cursor-pointer">Abbrechen</button>
+          <button id="btn-confirm-import" type="button" class="px-4 py-1.5 rounded-lg text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Vorgänge übernehmen</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD / EDIT SESSION -->
+  <div id="modal-session" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-3">
+    <div class="card-surface w-full max-w-lg overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border)]">
+        <h3 id="modal-session-title" class="text-sm font-semibold">Ladevorgang hinzufügen</h3>
+        <button id="btn-close-session" type="button" class="text-xs px-2 py-1 rounded-md border border-[var(--border)] cursor-pointer">Schließen</button>
+      </div>
+      <form id="form-session" class="p-5 space-y-3 text-xs">
+        <input type="hidden" id="sf-id" />
+        <div class="grid grid-cols-2 gap-3">
+          <label class="space-y-1 block">
+            <span class="text-[var(--muted-foreground)]">Datum</span>
+            <input id="sf-date" type="date" required class="w-full px-2.5 py-1.5" />
+          </label>
+          <label class="space-y-1 block">
+            <span class="text-[var(--muted-foreground)]">Ladeart</span>
+            <select id="sf-type" class="w-full px-2.5 py-1.5">
+              <option value="DC">DC / HPC (Schnellladen)</option>
+              <option value="AC">AC (Normalladen)</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <label class="space-y-1 block">
+            <span class="text-[var(--muted-foreground)]">Ladeanbieter (Abrechnung / MSP)</span>
+            <input id="sf-provider" type="text" required placeholder="z.B. EnBW mobility+" class="w-full px-2.5 py-1.5" />
+          </label>
+          <label class="space-y-1 block">
+            <span class="text-[var(--muted-foreground)]">Ladesäulenbetreiber (CPO)</span>
+            <input id="sf-operator" type="text" required placeholder="z.B. Ionity, EnBW, Aral pulse" class="w-full px-2.5 py-1.5" />
+          </label>
+        </div>
+        <label class="space-y-1 block">
+          <span class="text-[var(--muted-foreground)]">Standort / Ladesäule</span>
+          <input id="sf-station" type="text" placeholder="z.B. Autohof Bispingen" class="w-full px-2.5 py-1.5" />
+        </label>
+        <div class="grid grid-cols-3 gap-3">
+          <label class="space-y-1 block">
+            <span class="text-[var(--muted-foreground)]">Energie (kWh)</span>
+            <input id="sf-kwh" type="number" step="0.01" min="0.1" required class="w-full px-2.5 py-1.5 num" />
+          </label>
+          <label class="space-y-1 block">
+            <span class="text-[var(--muted-foreground)]">Dauer (Min)</span>
+            <input id="sf-duration" type="number" step="1" min="0" value="30" class="w-full px-2.5 py-1.5 num" />
+          </label>
+          <label class="space-y-1 block">
+            <span class="text-[var(--muted-foreground)]">Kosten (€)</span>
+            <input id="sf-cost" type="number" step="0.01" min="0" required class="w-full px-2.5 py-1.5 num" />
+          </label>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="btn-cancel-session" type="button" class="px-3.5 py-1.5 rounded-lg border border-[var(--border)] cursor-pointer">Abbrechen</button>
+          <button type="submit" class="px-4 py-1.5 rounded-lg font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Speichern</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD / EDIT TARIFF -->
+  <div id="modal-tariff" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-3">
+    <div class="card-surface w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border)]">
+        <h3 id="modal-tariff-title" class="text-sm font-semibold">Tarif bearbeiten</h3>
+        <button id="btn-close-tariff" type="button" class="text-xs px-2 py-1 rounded-md border border-[var(--border)] cursor-pointer">Schließen</button>
+      </div>
+      <form id="form-tariff" class="p-5 overflow-y-auto space-y-3.5 text-xs">
+        <input type="hidden" id="tf-id" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label class="space-y-1 block">
+            <span class="text-[var(--muted-foreground)]">Tarifname</span>
+            <input id="tf-name" type="text" required placeholder="z.B. EnBW mobility+ Tarif M" class="w-full px-2.5 py-1.5" />
+          </label>
+          <label class="space-y-1 block">
+            <span class="text-[var(--muted-foreground)]">Status</span>
+            <select id="tf-current" class="w-full px-2.5 py-1.5">
+              <option value="true">Mein aktueller Anbieter</option>
+              <option value="false">Vergleichsanbieter (Was-wäre-wenn)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+          <label class="space-y-1 block">
+            <span class="text-[var(--muted-foreground)]">Grundgebühr (€/Mo)</span>
+            <input id="tf-monthly" type="number" step="0.01" min="0" required class="w-full px-2.5 py-1.5 num" />
+          </label>
+          <label class="space-y-1 block">
+            <span class="text-[var(--muted-foreground)]">Freimenge (kWh/Mo)</span>
+            <input id="tf-free-kwh" type="number" step="1" min="0" value="0" class="w-full px-2.5 py-1.5 num" />
+          </label>
+          <label class="space-y-1 block">
+            <span class="text-[var(--muted-foreground)]">Startgebühr (€/Vorgang)</span>
+            <input id="tf-start-fee" type="number" step="0.01" min="0" value="0" class="w-full px-2.5 py-1.5 num" />
+          </label>
+        </div>
+
+        <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-3">
+          <div class="font-semibold">Arbeitspreise (€/kWh)</div>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="space-y-1 block">
+              <span class="text-[var(--muted-foreground)]">AC eigenes Netz (€/kWh)</span>
+              <input id="tf-ac-own" type="number" step="0.01" min="0" required class="w-full px-2.5 py-1.5 num" />
+            </label>
+            <label class="space-y-1 block">
+              <span class="text-[var(--muted-foreground)]">AC Roaming / Fremdnetz</span>
+              <input id="tf-ac-roam" type="number" step="0.01" min="0" required class="w-full px-2.5 py-1.5 num" />
+            </label>
+            <label class="space-y-1 block">
+              <span class="text-[var(--muted-foreground)]">DC/HPC eigenes Netz</span>
+              <input id="tf-dc-own" type="number" step="0.01" min="0" required class="w-full px-2.5 py-1.5 num" />
+            </label>
+            <label class="space-y-1 block">
+              <span class="text-[var(--muted-foreground)]">DC/HPC Roaming / Fremdnetz</span>
+              <input id="tf-dc-roam" type="number" step="0.01" min="0" required class="w-full px-2.5 py-1.5 num" />
+            </label>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label class="space-y-1 block">
+              <span class="text-[var(--muted-foreground)]">Ionity Sonderpreis (€/kWh, optional)</span>
+              <input id="tf-ionity" type="number" step="0.01" min="0" placeholder="leer = normaler DC-Preis" class="w-full px-2.5 py-1.5 num" />
+            </label>
+            <label class="space-y-1 block">
+              <span class="text-[var(--muted-foreground)]">Eigenes Netz Keywords (Komma-getrennt)</span>
+              <input id="tf-keywords" type="text" placeholder="z.B. EnBW, ODR" class="w-full px-2.5 py-1.5" />
+            </label>
+          </div>
+        </div>
+
+        <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-2.5">
+          <label class="inline-flex items-center gap-2 font-semibold cursor-pointer">
+            <input id="tf-block-enabled" type="checkbox" class="accent-[var(--primary)]" />
+            Blockiergebühr berücksichtigen
+          </label>
+          <div id="tf-block-fields" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <label class="space-y-1 block">
+              <span class="text-[var(--muted-foreground)]">AC frei (Min)</span>
+              <input id="tf-block-ac" type="number" min="0" value="240" class="w-full px-2 py-1 num" />
+            </label>
+            <label class="space-y-1 block">
+              <span class="text-[var(--muted-foreground)]">DC frei (Min)</span>
+              <input id="tf-block-dc" type="number" min="0" value="60" class="w-full px-2 py-1 num" />
+            </label>
+            <label class="space-y-1 block">
+              <span class="text-[var(--muted-foreground)]">€/Min danach</span>
+              <input id="tf-block-rate" type="number" step="0.01" min="0" value="0.10" class="w-full px-2 py-1 num" />
+            </label>
+            <label class="space-y-1 block">
+              <span class="text-[var(--muted-foreground)]">Deckel (€)</span>
+              <input id="tf-block-cap" type="number" step="0.5" min="0" value="12" class="w-full px-2 py-1 num" />
+            </label>
+          </div>
+        </div>
+
+        <label class="space-y-1 block">
+          <span class="text-[var(--muted-foreground)]">Sonstige Bedingungen / Notizen</span>
+          <input id="tf-notes" type="text" placeholder="z.B. monatlich kündbar, ADAC-Vorteil, nur in DE" class="w-full px-2.5 py-1.5" />
+        </label>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="btn-cancel-tariff" type="button" class="px-3.5 py-1.5 rounded-lg border border-[var(--border)] cursor-pointer">Abbrechen</button>
+          <button type="submit" class="px-4 py-1.5 rounded-lg font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Tarif speichern</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: JSON BACKUP -->
+  <div id="modal-backup" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-3">
+    <div class="card-surface w-full max-w-md p-5 space-y-4 shadow-2xl text-xs">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-semibold">Daten sichern &amp; wiederherstellen</h3>
+        <button id="btn-close-backup" type="button" class="px-2 py-1 rounded-md border border-[var(--border)] cursor-pointer">Schließen</button>
+      </div>
+      <p class="text-[var(--muted-foreground)]">Alle Ladevorgänge und Tarife werden automatisch im Browser gespeichert. Hier kannst du ein JSON-Backup exportieren oder wieder laden.</p>
+      <div class="grid grid-cols-2 gap-2.5">
+        <button id="btn-json-export" type="button" class="px-3 py-2 rounded-lg font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">JSON herunterladen</button>
+        <button id="btn-json-import" type="button" class="px-3 py-2 rounded-lg font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] cursor-pointer">JSON importieren</button>
+      </div>
+      <div class="pt-2 border-t border-[var(--border)] flex items-center justify-between">
+        <button id="btn-load-demo" type="button" class="underline text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">Beispieldaten wiederherstellen</button>
+        <button id="btn-wipe-all" type="button" class="underline cursor-pointer" style="color: var(--error);">Alle Daten löschen</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. CONSTANTS, TEMPLATES & DEMO DATA
+  // =========================================================================
+  const STORAGE_KEY = 'ladecheck_state_v1';
+
+  const TARIFF_TEMPLATES = [
+    {
+      name: 'EnBW mobility+ Tarif S',
+      isCurrent: false,
+      monthlyFee: 0,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.59,
+      acRoaming: 0.79,
+      dcOwn: 0.59,
+      dcRoaming: 0.79,
+      ionityPrice: null,
+      ownNetworkKeywords: 'EnBW, ODR',
+      blockingFeeEnabled: true,
+      blockingFreeMinAC: 240,
+      blockingFreeMinDC: 240,
+      blockingFeePerMin: 0.10,
+      blockingFeeCap: 12,
+      notes: 'Ohne Grundgebühr, variabel im Roaming (ca. 0,59–0,89 €)'
+    },
+    {
+      name: 'EnBW mobility+ Tarif M',
+      isCurrent: false,
+      monthlyFee: 5.99,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.49,
+      acRoaming: 0.79,
+      dcOwn: 0.49,
+      dcRoaming: 0.79,
+      ionityPrice: null,
+      ownNetworkKeywords: 'EnBW, ODR',
+      blockingFeeEnabled: true,
+      blockingFreeMinAC: 240,
+      blockingFreeMinDC: 240,
+      blockingFeePerMin: 0.10,
+      blockingFeeCap: 12,
+      notes: 'Monatlich kündbar, 0,49 €/kWh an allen EnBW-Säulen'
+    },
+    {
+      name: 'EnBW mobility+ Tarif L',
+      isCurrent: false,
+      monthlyFee: 17.99,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.39,
+      acRoaming: 0.79,
+      dcOwn: 0.39,
+      dcRoaming: 0.79,
+      ionityPrice: null,
+      ownNetworkKeywords: 'EnBW, ODR',
+      blockingFeeEnabled: true,
+      blockingFreeMinAC: 240,
+      blockingFreeMinDC: 240,
+      blockingFeePerMin: 0.10,
+      blockingFeeCap: 12,
+      notes: 'Für Viellader im EnBW-Netz (0,39 €/kWh)'
+    },
+    {
+      name: 'EWE Go (ohne Grundgebühr)',
+      isCurrent: false,
+      monthlyFee: 0,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.52,
+      acRoaming: 0.62,
+      dcOwn: 0.52,
+      dcRoaming: 0.62,
+      ionityPrice: 0.62,
+      ownNetworkKeywords: 'EWE Go, EWE, McDonald',
+      blockingFeeEnabled: false,
+      blockingFreeMinAC: 240,
+      blockingFreeMinDC: 60,
+      blockingFeePerMin: 0,
+      blockingFeeCap: 0,
+      notes: 'Keine Grundgebühr, keine Blockiergebühr, fairer Roaming-Einheitspreis'
+    },
+    {
+      name: 'Ionity Passport Motion',
+      isCurrent: false,
+      monthlyFee: 5.99,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.69,
+      acRoaming: 0.79,
+      dcOwn: 0.49,
+      dcRoaming: 0.79,
+      ionityPrice: 0.49,
+      ownNetworkKeywords: 'Ionity',
+      blockingFeeEnabled: false,
+      blockingFreeMinAC: 240,
+      blockingFreeMinDC: 60,
+      blockingFeePerMin: 0,
+      blockingFeeCap: 0,
+      notes: 'Monatlich kündbar, ideal für Ionity-Langstrecken'
+    },
+    {
+      name: 'Ionity Passport Power',
+      isCurrent: false,
+      monthlyFee: 11.99,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.69,
+      acRoaming: 0.79,
+      dcOwn: 0.39,
+      dcRoaming: 0.79,
+      ionityPrice: 0.39,
+      ownNetworkKeywords: 'Ionity',
+      blockingFeeEnabled: false,
+      blockingFreeMinAC: 240,
+      blockingFreeMinDC: 60,
+      blockingFeePerMin: 0,
+      blockingFeeCap: 0,
+      notes: '0,39 €/kWh an Ionity-Stationen, monatlich kündbar'
+    },
+    {
+      name: 'Tesla Supercharger Mitgliedschaft',
+      isCurrent: false,
+      monthlyFee: 9.99,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.65,
+      acRoaming: 0.79,
+      dcOwn: 0.43,
+      dcRoaming: 0.79,
+      ionityPrice: null,
+      ownNetworkKeywords: 'Tesla, Supercharger',
+      blockingFeeEnabled: false,
+      blockingFreeMinAC: 240,
+      blockingFreeMinDC: 60,
+      blockingFeePerMin: 0,
+      blockingFeeCap: 0,
+      notes: 'Ø ~0,40–0,46 €/kWh je nach Uhrzeit & Standort'
+    },
+    {
+      name: 'Aral pulse ADAC e-Charge',
+      isCurrent: false,
+      monthlyFee: 0,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.57,
+      acRoaming: 0.75,
+      dcOwn: 0.57,
+      dcRoaming: 0.75,
+      ionityPrice: null,
+      ownNetworkKeywords: 'Aral, Aral pulse',
+      blockingFeeEnabled: true,
+      blockingFreeMinAC: 240,
+      blockingFreeMinDC: 45,
+      blockingFeePerMin: 0.15,
+      blockingFeeCap: 15,
+      notes: 'Für ADAC-Mitglieder ohne Grundgebühr'
+    },
+    {
+      name: 'Maingau EinfachStromLaden',
+      isCurrent: false,
+      monthlyFee: 0,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.59,
+      acRoaming: 0.59,
+      dcOwn: 0.69,
+      dcRoaming: 0.69,
+      ionityPrice: 0.75,
+      ownNetworkKeywords: 'Maingau',
+      blockingFeeEnabled: true,
+      blockingFreeMinAC: 240,
+      blockingFreeMinDC: 60,
+      blockingFeePerMin: 0.10,
+      blockingFeeCap: 12,
+      notes: 'Günstiger für Maingau-Energiekunden (einfach Preise anpassen)'
+    },
+    {
+      name: 'Fastned Gold Member',
+      isCurrent: false,
+      monthlyFee: 11.99,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.69,
+      acRoaming: 0.79,
+      dcOwn: 0.51,
+      dcRoaming: 0.79,
+      ionityPrice: null,
+      ownNetworkKeywords: 'Fastned',
+      blockingFeeEnabled: false,
+      blockingFreeMinAC: 240,
+      blockingFreeMinDC: 60,
+      blockingFeePerMin: 0,
+      blockingFeeCap: 0,
+      notes: '30 % Rabatt an allen Fastned-Schnellladern'
+    }
+  ];
+
+  function createDemoData() {
+    const uid = () => 'id_' + Math.random().toString(36).slice(2, 10);
+    const tariffs = [
+      { ...TARIFF_TEMPLATES[0], id: uid(), isCurrent: true }, // EnBW S
+      { ...TARIFF_TEMPLATES[3], id: uid(), isCurrent: true }, // EWE Go
+      { ...TARIFF_TEMPLATES[1], id: uid(), isCurrent: false }, // EnBW M
+      { ...TARIFF_TEMPLATES[2], id: uid(), isCurrent: false }, // EnBW L
+      { ...TARIFF_TEMPLATES[4], id: uid(), isCurrent: false }, // Ionity Motion
+      { ...TARIFF_TEMPLATES[5], id: uid(), isCurrent: false }, // Ionity Power
+      { ...TARIFF_TEMPLATES[6], id: uid(), isCurrent: false }, // Tesla
+      { ...TARIFF_TEMPLATES[7], id: uid(), isCurrent: false }, // Aral pulse
+    ];
+
+    const sessions = [
+      { id: uid(), date: '2026-09-04', provider: 'EnBW mobility+', operator: 'EnBW', station: 'EnBW Ladepark Kamener Kreuz', chargeType: 'DC', kwh: 46.2, durationMin: 31, costEur: 27.26 },
+      { id: uid(), date: '2026-09-11', provider: 'EWE Go', operator: 'Ionity', station: 'Ionity Bruchsal Ost', chargeType: 'DC', kwh: 52.8, durationMin: 28, costEur: 32.74 },
+      { id: uid(), date: '2026-09-16', provider: 'EnBW mobility+', operator: 'Stadtwerke München', station: 'SWM Maxvorstadt AC', chargeType: 'AC', kwh: 28.4, durationMin: 175, costEur: 22.44 },
+      { id: uid(), date: '2026-09-24', provider: 'EnBW mobility+', operator: 'EnBW', station: 'EnBW Autohof Bispingen', chargeType: 'DC', kwh: 41.5, durationMin: 27, costEur: 24.49 },
+      { id: uid(), date: '2026-09-29', provider: 'EWE Go', operator: 'EWE Go', station: 'McDonald’s Oldenburg Nord', chargeType: 'DC', kwh: 34.0, durationMin: 24, costEur: 17.68 },
+
+      { id: uid(), date: '2026-10-03', provider: 'EnBW mobility+', operator: 'EnBW', station: 'EnBW Ladepark Rutesheim', chargeType: 'DC', kwh: 55.1, durationMin: 34, costEur: 32.51 },
+      { id: uid(), date: '2026-10-09', provider: 'EWE Go', operator: 'Ionity', station: 'Ionity Brohltal West', chargeType: 'DC', kwh: 49.3, durationMin: 26, costEur: 30.57 },
+      { id: uid(), date: '2026-10-14', provider: 'EnBW mobility+', operator: 'Aral pulse', station: 'Aral pulse Hannover Messe', chargeType: 'DC', kwh: 38.7, durationMin: 25, costEur: 30.57 },
+      { id: uid(), date: '2026-10-19', provider: 'EnBW mobility+', operator: 'EnBW', station: 'EnBW Ladepark Kamener Kreuz', chargeType: 'DC', kwh: 44.0, durationMin: 29, costEur: 25.96 },
+      { id: uid(), date: '2026-10-25', provider: 'EWE Go', operator: 'Stadtwerke Köln', station: 'TankE Köln Ehrenfeld', chargeType: 'AC', kwh: 31.2, durationMin: 190, costEur: 19.34 },
+      { id: uid(), date: '2026-10-30', provider: 'EnBW mobility+', operator: 'EnBW', station: 'EnBW Autohof Bispingen', chargeType: 'DC', kwh: 47.6, durationMin: 31, costEur: 28.08 },
+
+      { id: uid(), date: '2026-11-05', provider: 'EWE Go', operator: 'Ionity', station: 'Ionity Kirchheim/Teck', chargeType: 'DC', kwh: 56.4, durationMin: 30, costEur: 34.97 },
+      { id: uid(), date: '2026-11-12', provider: 'EnBW mobility+', operator: 'EnBW', station: 'EnBW Ladepark Rutesheim', chargeType: 'DC', kwh: 42.9, durationMin: 28, costEur: 25.31 },
+      { id: uid(), date: '2026-11-17', provider: 'EWE Go', operator: 'Aral pulse', station: 'Aral pulse Frankfurt Ost', chargeType: 'DC', kwh: 39.5, durationMin: 24, costEur: 24.49 },
+      { id: uid(), date: '2026-11-22', provider: 'EnBW mobility+', operator: 'EnBW', station: 'EnBW Ladepark Kamener Kreuz', chargeType: 'DC', kwh: 51.0, durationMin: 33, costEur: 30.09 },
+      { id: uid(), date: '2026-11-28', provider: 'EWE Go', operator: 'EWE Go', station: 'McDonald’s Bremen Brinkum', chargeType: 'DC', kwh: 36.8, durationMin: 25, costEur: 19.14 },
+
+      { id: uid(), date: '2026-12-02', provider: 'EnBW mobility+', operator: 'EnBW', station: 'EnBW Autohof Bispingen', chargeType: 'DC', kwh: 48.9, durationMin: 32, costEur: 28.85 },
+      { id: uid(), date: '2026-12-07', provider: 'EWE Go', operator: 'Ionity', station: 'Ionity Bruchsal Ost', chargeType: 'DC', kwh: 58.2, durationMin: 31, costEur: 36.08 },
+      { id: uid(), date: '2026-12-12', provider: 'EnBW mobility+', operator: 'Stadtwerke München', station: 'SWM Maxvorstadt AC', chargeType: 'AC', kwh: 26.5, durationMin: 165, costEur: 20.94 },
+      { id: uid(), date: '2026-12-16', provider: 'EnBW mobility+', operator: 'EnBW', station: 'EnBW Ladepark Rutesheim', chargeType: 'DC', kwh: 53.4, durationMin: 35, costEur: 31.51 },
+      { id: uid(), date: '2026-12-20', provider: 'EWE Go', operator: 'Fastned', station: 'Fastned Hilden Kreuz', chargeType: 'DC', kwh: 40.2, durationMin: 23, costEur: 24.92 },
+      { id: uid(), date: '2026-12-23', provider: 'EnBW mobility+', operator: 'EnBW', station: 'EnBW Ladepark Kamener Kreuz', chargeType: 'DC', kwh: 45.8, durationMin: 30, costEur: 27.02 }
+    ];
+
+    return { sessions, tariffs, isDemo: true };
+  }
+
+  // =========================================================================
+  // 2. STATE MANAGEMENT
+  // =========================================================================
+  let state = loadState();
+  let ui = {
+    activeTab: 'overview',
+    overviewPeriod: 'all',
+    overviewType: 'all',
+    mspMetric: 'cost',
+    cpoMetric: 'kwh',
+    compareMonths: null, // auto-detected unless overridden
+    compareScaleYear: false,
+    whatIfOwnShift: 0,
+    inspectorTariffId: null,
+    pendingImportRows: []
+  };
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.sessions) && Array.isArray(parsed.tariffs)) {
+          return parsed;
+        }
+      }
+    } catch (_) {}
+    const demo = createDemoData();
+    saveState(demo);
+    return demo;
+  }
+
+  function saveState(next = state) {
+    state = next;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (_) {}
+  }
+
+  const uid = () => 'id_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+  // =========================================================================
+  // 3. FORMATTING HELPERS
+  // =========================================================================
+  const fmtEur = (n) => (Number(n) || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+  const fmtKwh = (n) => (Number(n) || 0).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' kWh';
+  const fmtRate = (n) => (Number(n) || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €/kWh';
+  const fmtDateDE = (iso) => {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '—';
+    const [y, m, d] = iso.split('-');
+    return `${d}.${m}.${y}`;
+  };
+  const fmtMonthLabel = (ym) => {
+    const [y, m] = ym.split('-');
+    const names = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+    return `${names[Number(m) - 1] || m} ${y}`;
+  };
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function showToast(msg, tone = 'info') {
+    const el = document.getElementById('toast');
+    const color = tone === 'success' ? 'var(--success)' : tone === 'error' ? 'var(--error)' : 'var(--primary)';
+    el.innerHTML = `<span class="w-2 h-2 rounded-full shrink-0" style="background:${color}"></span><span>${esc(msg)}</span>`;
+    el.classList.remove('hidden');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => el.classList.add('hidden'), 3800);
+  }
+
+  // =========================================================================
+  // 4. PURE-JS CLIENT-SIDE PDF TEXT EXTRACTOR (NO EXTERNAL CDN)
+  // =========================================================================
+  async function inflateBytes(bytes) {
+    for (const fmt of ['deflate', 'deflate-raw']) {
+      try {
+        const ds = new DecompressionStream(fmt);
+        const writer = ds.writable.getWriter();
+        writer.write(bytes);
+        writer.close();
+        const out = await new Response(ds.readable).arrayBuffer();
+        return new Uint8Array(out);
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  function decodePdfString(raw) {
+    // Handle escape sequences inside (...)
+    let out = '';
+    for (let i = 0; i < raw.length; i++) {
+      const ch = raw[i];
+      if (ch === '\\' && i + 1 < raw.length) {
+        const nxt = raw[++i];
+        if (nxt === 'n') out += '\n';
+        else if (nxt === 'r') out += '\r';
+        else if (nxt === 't') out += '\t';
+        else if (nxt === 'b') out += '\b';
+        else if (nxt === 'f') out += '\f';
+        else if (nxt === '(' || nxt === ')' || nxt === '\\') out += nxt;
+        else if (/[0-7]/.test(nxt)) {
+          let oct = nxt;
+          if (i + 1 < raw.length && /[0-7]/.test(raw[i + 1])) oct += raw[++i];
+          if (i + 1 < raw.length && /[0-7]/.test(raw[i + 1])) oct += raw[++i];
+          out += String.fromCharCode(parseInt(oct, 8));
+        } else {
+          out += nxt;
+        }
+      } else {
+        out += ch;
+      }
+    }
+    // Map common WinAnsi / PDFDocEncoding high bytes (€ = 0x80 in WinAnsi)
+    return out.replace(/\x80/g, '€').replace(/\x96/g, '–').replace(/\x97/g, '—');
+  }
+
+  function parseToUnicodeCMap(text) {
+    const map = new Map();
+    // beginbfchar ... endbfchar
+    const bfcharBlocks = text.match(/beginbfchar[\s\S]*?endbfchar/g) || [];
+    for (const block of bfcharBlocks) {
+      const re = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g;
+      let m;
+      while ((m = re.exec(block)) !== null) {
+        const src = m[1].toUpperCase();
+        const dstHex = m[2];
+        map.set(src, hexToUnicode(dstHex));
+      }
+    }
+    // beginbfrange ... endbfrange
+    const bfrangeBlocks = text.match(/beginbfrange[\s\S]*?endbfrange/g) || [];
+    for (const block of bfrangeBlocks) {
+      const re = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(?:<([0-9A-Fa-f]+)>|\[([^\]]+)\])/g;
+      let m;
+      while ((m = re.exec(block)) !== null) {
+        const start = parseInt(m[1], 16);
+        const end = parseInt(m[2], 16);
+        const width = m[1].length;
+        if (m[3]) {
+          let dst = parseInt(m[3], 16);
+          for (let code = start; code <= end && code - start < 2048; code++) {
+            map.set(code.toString(16).toUpperCase().padStart(width, '0'), String.fromCodePoint(dst++));
+          }
+        } else if (m[4]) {
+          const items = m[4].match(/<([0-9A-Fa-f]+)>/g) || [];
+          items.forEach((it, idx) => {
+            const code = start + idx;
+            map.set(code.toString(16).toUpperCase().padStart(width, '0'), hexToUnicode(it.slice(1, -1)));
+          });
+        }
+      }
+    }
+    return map;
+  }
+
+  function hexToUnicode(hex) {
+    let s = '';
+    if (hex.length >= 4 && hex.length % 4 === 0) {
+      for (let i = 0; i < hex.length; i += 4) {
+        const cp = parseInt(hex.slice(i, i + 4), 16);
+        if (cp > 0) s += String.fromCharCode(cp);
+      }
+    } else {
+      for (let i = 0; i < hex.length; i += 2) {
+        const cp = parseInt(hex.slice(i, i + 2), 16);
+        if (cp === 0x80) s += '€';
+        else if (cp > 0) s += String.fromCharCode(cp);
+      }
+    }
+    return s;
+  }
+
+  function decodeHexPdfString(hexRaw, cmap) {
+    const hex = hexRaw.replace(/\s+/g, '').toUpperCase();
+    if (!hex) return '';
+    if (cmap && cmap.size > 0) {
+      // Try 4-hex-digit (2-byte CID) lookup first, then 2-hex-digit
+      let out4 = '';
+      let matched4 = 0;
+      if (hex.length % 4 === 0) {
+        for (let i = 0; i < hex.length; i += 4) {
+          const key = hex.slice(i, i + 4);
+          if (cmap.has(key)) { out4 += cmap.get(key); matched4++; }
+          else out4 += hexToUnicode(key);
+        }
+        if (matched4 > 0) return out4;
+      }
+      let out2 = '';
+      let matched2 = 0;
+      for (let i = 0; i < hex.length; i += 2) {
+        const key = hex.slice(i, i + 2);
+        if (cmap.has(key)) { out2 += cmap.get(key); matched2++; }
+        else out2 += hexToUnicode(key);
+      }
+      if (matched2 > 0) return out2;
+    }
+    return hexToUnicode(hex);
+  }
+
+  function extractTextFromContentStream(streamStr, globalCmap) {
+    const lines = [];
+    let currentLine = '';
+    let lastY = null;
+
+    // Find BT ... ET blocks
+    const btRe = /BT([\s\S]*?)ET/g;
+    let btMatch;
+    while ((btMatch = btRe.exec(streamStr)) !== null) {
+      const block = btMatch[1];
+      // Tokenize text operators inside BT..ET
+      const opRe = /(\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]+>|\[[\s\S]*?\])\s*(Tj|TJ|'|" )|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(Td|TD)|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+Tm|(T\*)/g;
+      let m;
+      while ((m = opRe.exec(block)) !== null) {
+        if (m[12] === 'T*') {
+          if (currentLine.trim()) lines.push(currentLine.trim());
+          currentLine = '';
+        } else if (m[5] === 'Td' || m[5] === 'TD') {
+          const dy = parseFloat(m[4]);
+          if (Math.abs(dy) > 2) {
+            if (currentLine.trim()) lines.push(currentLine.trim());
+            currentLine = '';
+          } else if (currentLine && !currentLine.endsWith(' ')) {
+            currentLine += ' ';
+          }
+        } else if (m[11] !== undefined) {
+          const y = parseFloat(m[11]);
+          if (lastY !== null && Math.abs(y - lastY) > 2.5) {
+            if (currentLine.trim()) lines.push(currentLine.trim());
+            currentLine = '';
+          } else if (currentLine && !currentLine.endsWith(' ')) {
+            currentLine += ' ';
+          }
+          lastY = y;
+        } else if (m[1]) {
+          const token = m[1];
+          const op = (m[2] || '').trim();
+          if (op === "'" || op === '"') {
+            if (currentLine.trim()) lines.push(currentLine.trim());
+            currentLine = '';
+          }
+          if (token.startsWith('(')) {
+            currentLine += decodePdfString(token.slice(1, -1));
+          } else if (token.startsWith('<')) {
+            currentLine += decodeHexPdfString(token.slice(1, -1), globalCmap);
+          } else if (token.startsWith('[')) {
+            // TJ array
+            const inner = token.slice(1, -1);
+            const itemRe = /(\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]+>|-?\d+(?:\.\d+)?)/g;
+            let im;
+            while ((im = itemRe.exec(inner)) !== null) {
+              const part = im[1];
+              if (part.startsWith('(')) currentLine += decodePdfString(part.slice(1, -1));
+              else if (part.startsWith('<')) currentLine += decodeHexPdfString(part.slice(1, -1), globalCmap);
+              else {
+                const kern = parseFloat(part);
+                if (kern < -140 && currentLine && !currentLine.endsWith(' ')) currentLine += ' ';
+              }
+            }
+          }
+        }
+      }
+      if (currentLine.trim()) {
+        lines.push(currentLine.trim());
+        currentLine = '';
+      }
+    }
+    return lines.join('\n');
+  }
+
+  async function extractTextFromPdfArrayBuffer(buffer) {
+    const bytes = new Uint8Array(buffer);
+    const latin = new TextDecoder('latin1').decode(bytes);
+
+    // Collect all stream blocks with their preceding dictionary
+    const streams = [];
+    let pos = 0;
+    while (pos < latin.length) {
+      const sIdx = latin.indexOf('stream', pos);
+      if (sIdx === -1) break;
+      // Ensure 'stream' is not 'endstream'
+      if (sIdx >= 3 && latin.slice(sIdx - 3, sIdx) === 'end') {
+        pos = sIdx + 6;
+        continue;
+      }
+      let dataStart = sIdx + 6;
+      if (latin[dataStart] === '\r' && latin[dataStart + 1] === '\n') dataStart += 2;
+      else if (latin[dataStart] === '\n' || latin[dataStart] === '\r') dataStart += 1;
+      else { pos = sIdx + 6; continue; }
+
+      const eIdx = latin.indexOf('endstream', dataStart);
+      if (eIdx === -1) break;
+      const dictSnippet = latin.slice(Math.max(0, sIdx - 400), sIdx);
+      const isFlate = /\/FlateDecode\b/.test(dictSnippet);
+      const rawSlice = bytes.slice(dataStart, eIdx);
+      streams.push({ isFlate, rawSlice, dictSnippet });
+      pos = eIdx + 9;
+    }
+
+    const decodedStreams = [];
+    const mergedCmap = new Map();
+
+    for (const st of streams) {
+      let contentBytes = st.rawSlice;
+      if (st.isFlate) {
+        // Trim trailing whitespace/CR/LF before inflating
+        let end = contentBytes.length;
+        while (end > 0 && (contentBytes[end - 1] === 10 || contentBytes[end - 1] === 13)) end--;
+        const inflated = await inflateBytes(contentBytes.subarray(0, end));
+        if (!inflated) continue;
+        contentBytes = inflated;
+      }
+      const txt = new TextDecoder('latin1').decode(contentBytes);
+      if (txt.includes('beginbfchar') || txt.includes('beginbfrange')) {
+        const cm = parseToUnicodeCMap(txt);
+        cm.forEach((v, k) => mergedCmap.set(k, v));
+      } else if (txt.includes('BT') && (txt.includes('Tj') || txt.includes('TJ'))) {
+        decodedStreams.push(txt);
+      }
+    }
+
+    const chunks = decodedStreams
+      .map((s) => extractTextFromContentStream(s, mergedCmap))
+      .filter((t) => t.trim().length > 0);
+
+    return chunks.join('\n');
+  }
+
+  // =========================================================================
+  // 5. GERMAN EV CHARGING INVOICE PARSER
+  // =========================================================================
+  const KNOWN_BRANDS = [
+    { name: 'EnBW mobility+', cpo: 'EnBW', patterns: [/enbw/i, /mobility\+/i] },
+    { name: 'Ionity', cpo: 'Ionity', patterns: [/ionity/i] },
+    { name: 'Tesla', cpo: 'Tesla Supercharger', patterns: [/tesla/i, /supercharger/i] },
+    { name: 'EWE Go', cpo: 'EWE Go', patterns: [/ewe\s*go/i] },
+    { name: 'Aral pulse', cpo: 'Aral pulse', patterns: [/aral\s*pulse/i, /\baral\b/i] },
+    { name: 'Maingau', cpo: 'Maingau', patterns: [/maingau/i, /einfachstromladen/i] },
+    { name: 'Shell Recharge', cpo: 'Shell Recharge', patterns: [/shell\s*recharge/i] },
+    { name: 'ADAC e-Charge', cpo: 'Aral pulse', patterns: [/adac\s*e-?charge/i] },
+    { name: 'Fastned', cpo: 'Fastned', patterns: [/fastned/i] },
+    { name: 'Allego', cpo: 'Allego', patterns: [/allego/i] },
+    { name: 'Pfalzwerke', cpo: 'Pfalzwerke', patterns: [/pfalzwerke/i] },
+    { name: 'Electroverse', cpo: 'Electroverse', patterns: [/electroverse/i, /octopus/i] },
+    { name: 'Vattenfall InCharge', cpo: 'Vattenfall', patterns: [/vattenfall/i, /incharge/i] },
+    { name: 'Stadtwerke', cpo: 'Stadtwerke', patterns: [/stadtwerke/i, /swm/i, /tanke/i, /ladenetz/i] },
+    { name: 'ChargePoint', cpo: 'ChargePoint', patterns: [/chargepoint/i] },
+    { name: 'elli', cpo: 'elli', patterns: [/\belli\b/i, /volkswagen\s*group\s*charging/i] }
+  ];
+
+  function detectBrand(text, fallback = 'Unbekannter Anbieter') {
+    for (const b of KNOWN_BRANDS) {
+      if (b.patterns.some((re) => re.test(text))) return b;
+    }
+    return { name: fallback, cpo: fallback };
+  }
+
+  function parseGermanNumber(str) {
+    if (!str) return NaN;
+    const cleaned = str.replace(/\s+/g, '').replace(/\.(?=\d{3}(?:,|$))/g, '').replace(',', '.');
+    return parseFloat(cleaned);
+  }
+
+  function parseDateToIso(str) {
+    let m = str.match(/(\d{2})\.(\d{2})\.(\d{4})/);
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+    m = str.match(/(\d{2})\.(\d{2})\.(\d{2})\b/);
+    if (m) return `20${m[3]}-${m[2]}-${m[1]}`;
+    m = str.match(/(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  function parseDurationMin(line) {
+    // Match "00:32 h" or "1:15 Std" or "34 min" or "14:10 - 14:44"
+    let m = line.match(/(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})/);
+    if (m) {
+      let mins = (parseInt(m[3], 10) * 60 + parseInt(m[4], 10)) - (parseInt(m[1], 10) * 60 + parseInt(m[2], 10));
+      if (mins < 0) mins += 1440;
+      if (mins > 0 && mins < 1440) return mins;
+    }
+    m = line.match(/\b(\d{1,3})\s*(?:min|minuten|m)\b/i);
+    if (m) return parseInt(m[1], 10);
+    m = line.match(/\b(\d{1,2}):(\d{2})\s*(?:h|std|uhr)?\b/i);
+    if (m) {
+      const h = parseInt(m[1], 10);
+      const mn = parseInt(m[2], 10);
+      if (h < 12) return h * 60 + mn;
+    }
+    return 30;
+  }
+
+  function parseInvoiceText(rawText, fileName = '') {
+    const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const fullHeader = lines.slice(0, 25).join(' ') + ' ' + fileName;
+    const invoiceBrand = detectBrand(fullHeader, 'Ladeanbieter');
+
+    const dateRe = /\b(?:\d{2}\.\d{2}\.\d{2,4}|\d{4}-\d{2}-\d{2})\b/;
+    const kwhRe = /(\d+(?:[.,]\d+)?)\s*kWh\b/i;
+    const eurRe = /(?:(\d+(?:[.,]\d{2}))\s*(?:€|EUR\b)|(?:€|EUR\b)\s*(\d+(?:[.,]\d{2})))/i;
+
+    const results = [];
+
+    // Strategy A: Line-by-line or 2-3 line window for multi-session invoices (EnBW, EWE Go, Maingau, etc.)
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      // Skip summary/total lines
+      if (/^(gesamt|summe|zwischensumme|rechnungsbetrag|mwst|ust|netto|brutto|grundgeb)/i.test(line)) continue;
+
+      const dateMatch = line.match(dateRe);
+      if (!dateMatch) continue;
+
+      // Look at current line + up to 2 following lines for kWh and EUR
+      const windowLines = [line];
+      let kwhMatch = line.match(kwhRe);
+      let eurMatch = line.match(eurRe);
+      let consumed = 0;
+
+      if (!kwhMatch || !eurMatch) {
+        for (let j = 1; j <= 2 && i + j < lines.length; j++) {
+          const nxt = lines[i + j];
+          if (dateRe.test(nxt) && (kwhMatch || kwhRe.test(nxt))) break;
+          if (/^(gesamt|summe|rechnungsbetrag|mwst|ust)/i.test(nxt)) break;
+          windowLines.push(nxt);
+          if (!kwhMatch) kwhMatch = nxt.match(kwhRe);
+          if (!eurMatch) eurMatch = nxt.match(eurRe);
+          consumed = j;
+          if (kwhMatch && eurMatch) break;
+        }
+      }
+
+      if (kwhMatch) {
+        const chunk = windowLines.join(' ');
+        const kwh = parseGermanNumber(kwhMatch[1]);
+        const costRaw = eurMatch ? (eurMatch[1] || eurMatch[2]) : null;
+        let costEur = costRaw ? parseGermanNumber(costRaw) : 0;
+        if (!kwh || kwh <= 0 || kwh > 250) continue;
+        // Sanity check: if cost is missing, estimate 0.59 €/kWh so user can edit
+        if (!costEur || isNaN(costEur)) costEur = +(kwh * 0.59).toFixed(2);
+
+        const isAC = /\b(AC|Typ\s*2|Type\s*2|11\s*kW|22\s*kW)\b/i.test(chunk) && !/\b(DC|HPC|CCS|Supercharger)\b/i.test(chunk);
+        const lineBrand = detectBrand(chunk, invoiceBrand.cpo);
+        const durationMin = parseDurationMin(chunk);
+
+        // Clean station label by stripping date, kWh, EUR, and charge type tokens
+        let station = chunk
+          .replace(dateRe, '')
+          .replace(kwhRe, '')
+          .replace(eurRe, '')
+          .replace(/\b(AC|DC|HPC|CCS|EUR|Brutto|Netto)\b/gi, '')
+          .replace(/\b\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\b/g, '')
+          .replace(/\s{2,}/g, ' ')
+          .replace(/^[-–•|,;:\s]+|[-–•|,;:\s]+$/g, '')
+          .slice(0, 64);
+
+        if (!station) station = `${lineBrand.cpo} Ladestation`;
+
+        results.push({
+          id: uid(),
+          date: parseDateToIso(dateMatch[0]),
+          provider: invoiceBrand.name,
+          operator: lineBrand.cpo,
+          station,
+          chargeType: isAC ? 'AC' : 'DC',
+          kwh: +kwh.toFixed(2),
+          durationMin,
+          costEur: +costEur.toFixed(2),
+          sourceFile: fileName
+        });
+        i += consumed;
+      }
+    }
+
+    // Strategy B: Single-session receipt fallback (e.g. Tesla Supercharger / Ionity single receipt)
+    if (results.length === 0) {
+      const fullText = lines.join(' ');
+      const kwhMatch = fullText.match(kwhRe);
+      const dateMatch = fullText.match(dateRe);
+      // Prefer Gross/Total/Gesamt EUR amount
+      let eurMatch = fullText.match(/(?:gesamt|brutto|total|rechnungsbetrag|zu\s*zahlen)[^\d]{0,20}(\d+(?:[.,]\d{2}))\s*(?:€|EUR)?/i);
+      if (!eurMatch) eurMatch = fullText.match(eurRe);
+
+      if (kwhMatch) {
+        const kwh = parseGermanNumber(kwhMatch[1]);
+        const costEur = eurMatch ? parseGermanNumber(eurMatch[1] || eurMatch[2]) : +(kwh * 0.55).toFixed(2);
+        const isAC = /\b(AC|Typ\s*2|11\s*kW|22\s*kW)\b/i.test(fullText) && !/\b(DC|HPC|CCS|Supercharger)\b/i.test(fullText);
+        results.push({
+          id: uid(),
+          date: dateMatch ? parseDateToIso(dateMatch[0]) : new Date().toISOString().slice(0, 10),
+          provider: invoiceBrand.name,
+          operator: invoiceBrand.cpo,
+          station: fileName ? fileName.replace(/\.pdf$/i, '') : `${invoiceBrand.cpo} Ladestation`,
+          chargeType: isAC ? 'AC' : 'DC',
+          kwh: +kwh.toFixed(2),
+          durationMin: parseDurationMin(fullText),
+          costEur: +(costEur || 0).toFixed(2),
+          sourceFile: fileName
+        });
+      }
+    }
+
+    return { provider: invoiceBrand.name, sessions: results };
+  }
+
+  function parseCsvText(csvText, fileName = '') {
+    const lines = csvText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length < 2) return [];
+    const sep = lines[0].includes(';') ? ';' : ',';
+    const headers = lines[0].split(sep).map((h) => h.toLowerCase().replace(/["']/g, '').trim());
+    const idx = (keys) => headers.findIndex((h) => keys.some((k) => h.includes(k)));
+    const iDate = idx(['datum', 'date']);
+    const iProv = idx(['anbieter', 'provider', 'msp']);
+    const iOp = idx(['betreiber', 'operator', 'cpo']);
+    const iStat = idx(['standort', 'station', 'ort', 'adresse']);
+    const iType = idx(['art', 'type', 'ac', 'dc']);
+    const iKwh = idx(['kwh', 'energie', 'menge']);
+    const iDur = idx(['dauer', 'min', 'duration']);
+    const iCost = idx(['kosten', 'betrag', 'preis', 'cost', 'eur']);
+
+    const out = [];
+    for (let r = 1; r < lines.length; r++) {
+      const cols = lines[r].split(sep).map((c) => c.replace(/^"|"$/g, '').trim());
+      const kwh = parseGermanNumber(cols[iKwh]);
+      if (!kwh || isNaN(kwh)) continue;
+      out.push({
+        id: uid(),
+        date: parseDateToIso(cols[iDate] || ''),
+        provider: cols[iProv] || 'CSV Import',
+        operator: cols[iOp] || cols[iProv] || 'Unbekannt',
+        station: cols[iStat] || 'Ladestation',
+        chargeType: /ac/i.test(cols[iType] || '') ? 'AC' : 'DC',
+        kwh: +kwh.toFixed(2),
+        durationMin: parseInt(cols[iDur], 10) || 30,
+        costEur: +(parseGermanNumber(cols[iCost]) || 0).toFixed(2),
+        sourceFile: fileName
+      });
+    }
+    return out;
+  }
+
+  // =========================================================================
+  // 6. TARIFF & WHAT-IF CALCULATION ENGINE
+  // =========================================================================
+  function getBillingMonthsCount(sessions) {
+    if (!sessions.length) return 1;
+    const months = new Set(sessions.map((s) => (s.date || '').slice(0, 7)).filter((m) => m.length === 7));
+    return Math.max(1, months.size);
+  }
+
+  function isOwnNetwork(session, tariff) {
+    const kws = (tariff.ownNetworkKeywords || '')
+      .split(',')
+      .map((k) => k.trim().toLowerCase())
+      .filter(Boolean);
+    if (!kws.length) return false;
+    const hay = `${session.operator || ''} ${session.station || ''}`.toLowerCase();
+    return kws.some((kw) => hay.includes(kw));
+  }
+
+  function isIonitySession(session) {
+    return /ionity/i.test(`${session.operator || ''} ${session.station || ''}`);
+  }
+
+  function priceSessionWithTariff(session, tariff, ownShiftFraction = 0) {
+    const isAC = session.chargeType === 'AC';
+    const own = isOwnNetwork(session, tariff);
+    const ionity = isIonitySession(session);
+
+    let rateOwn = isAC ? Number(tariff.acOwn) : Number(tariff.dcOwn);
+    let rateRoam = isAC ? Number(tariff.acRoaming) : Number(tariff.dcRoaming);
+    let label = '';
+
+    let effectiveRate;
+    if (!isAC && ionity && tariff.ionityPrice !== null && tariff.ionityPrice !== '' && !isNaN(Number(tariff.ionityPrice))) {
+      effectiveRate = Number(tariff.ionityPrice);
+      label = 'Ionity-Sonderpreis';
+    } else if (own) {
+      effectiveRate = rateOwn;
+      label = isAC ? 'AC Eigennetz' : 'DC Eigennetz';
+    } else {
+      // Apply What-If own-network shift on roaming sessions
+      if (ownShiftFraction > 0 && rateOwn < rateRoam) {
+        effectiveRate = rateRoam * (1 - ownShiftFraction) + rateOwn * ownShiftFraction;
+        label = `${isAC ? 'AC' : 'DC'} Roaming (${Math.round(ownShiftFraction * 100)}% Eigennetz)`;
+      } else {
+        effectiveRate = rateRoam;
+        label = isAC ? 'AC Roaming' : 'DC Roaming';
+      }
+    }
+
+    let energyCost = session.kwh * effectiveRate;
+    let startFee = Number(tariff.startFee) || 0;
+    let blockingFee = 0;
+
+    if (tariff.blockingFeeEnabled && session.durationMin) {
+      const freeMin = isAC ? (Number(tariff.blockingFreeMinAC) || 240) : (Number(tariff.blockingFreeMinDC) || 60);
+      const excess = Math.max(0, Number(session.durationMin) - freeMin);
+      if (excess > 0) {
+        blockingFee = excess * (Number(tariff.blockingFeePerMin) || 0);
+        const cap = Number(tariff.blockingFeeCap) || 0;
+        if (cap > 0) blockingFee = Math.min(blockingFee, cap);
+      }
+    }
+
+    return {
+      energyCost,
+      startFee,
+      blockingFee,
+      total: energyCost + startFee + blockingFee,
+      effectiveRate,
+      label
+    };
+  }
+
+  function simulateSingleTariff(sessions, tariff, months, scaleFactor = 1, ownShiftFraction = 0) {
+    let energySum = 0;
+    let extraSum = 0;
+    let totalKwh = 0;
+
+    // Group by month to apply monthly includedKwh fairly
+    const byMonth = new Map();
+    sessions.forEach((s) => {
+      const ym = (s.date || '2026-01').slice(0, 7);
+      if (!byMonth.has(ym)) byMonth.set(ym, []);
+      byMonth.get(ym).push(s);
+    });
+
+    const freePerMonth = Number(tariff.includedKwh) || 0;
+    byMonth.forEach((mSessions) => {
+      let remainingFree = freePerMonth;
+      mSessions.forEach((s) => {
+        const p = priceSessionWithTariff(s, tariff, ownShiftFraction);
+        let billableRatio = 1;
+        if (remainingFree > 0 && s.kwh > 0) {
+          const usedFree = Math.min(remainingFree, s.kwh);
+          remainingFree -= usedFree;
+          billableRatio = (s.kwh - usedFree) / s.kwh;
+        }
+        energySum += p.energyCost * billableRatio;
+        extraSum += p.startFee + p.blockingFee;
+        totalKwh += s.kwh;
+      });
+    });
+
+    const scaledEnergy = energySum * scaleFactor;
+    const scaledExtras = extraSum * scaleFactor;
+    const baseFeeTotal = (Number(tariff.monthlyFee) || 0) * months;
+    const grandTotal = scaledEnergy + scaledExtras + baseFeeTotal;
+    const scaledKwh = totalKwh * scaleFactor;
+
+    return {
+      tariff,
+      energyCost: scaledEnergy,
+      extraCost: scaledExtras,
+      baseFee: baseFeeTotal,
+      total: grandTotal,
+      avgRate: scaledKwh > 0 ? grandTotal / scaledKwh : 0
+    };
+  }
+
+  function simulateBestTwoTariffMix(sessions, tariffs, months, scaleFactor = 1, ownShiftFraction = 0) {
+    if (tariffs.length < 2 || !sessions.length) return null;
+    let best = null;
+
+    for (let i = 0; i < tariffs.length; i++) {
+      for (let j = i + 1; j < tariffs.length; j++) {
+        const t1 = tariffs[i];
+        const t2 = tariffs[j];
+        let e1 = 0, e2 = 0, kwh1 = 0, kwh2 = 0, cnt1 = 0, cnt2 = 0;
+
+        for (const s of sessions) {
+          const p1 = priceSessionWithTariff(s, t1, ownShiftFraction);
+          const p2 = priceSessionWithTariff(s, t2, ownShiftFraction);
+          if (p1.total <= p2.total) {
+            e1 += p1.total;
+            kwh1 += s.kwh;
+            cnt1++;
+          } else {
+            e2 += p2.total;
+            kwh2 += s.kwh;
+            cnt2++;
+          }
+        }
+
+        // Only meaningful as a mix if both tariffs are actually used
+        if (cnt1 === 0 || cnt2 === 0) continue;
+
+        const baseFee = ((Number(t1.monthlyFee) || 0) + (Number(t2.monthlyFee) || 0)) * months;
+        const total = (e1 + e2) * scaleFactor + baseFee;
+        const totalKwh = (kwh1 + kwh2) * scaleFactor;
+
+        if (!best || total < best.total) {
+          best = {
+            tariffs: [t1, t2],
+            split: [
+              { tariff: t1, sessions: cnt1, kwh: kwh1 * scaleFactor, variableCost: e1 * scaleFactor, baseFee: (Number(t1.monthlyFee) || 0) * months },
+              { tariff: t2, sessions: cnt2, kwh: kwh2 * scaleFactor, variableCost: e2 * scaleFactor, baseFee: (Number(t2.monthlyFee) || 0) * months }
+            ],
+            baseFee,
+            total,
+            avgRate: totalKwh > 0 ? total / totalKwh : 0
+          };
+        }
+      }
+    }
+    return best;
+  }
+
+  // =========================================================================
+  // 7. RENDERING: OVERVIEW TAB
+  // =========================================================================
+  function getFilteredOverviewSessions() {
+    return state.sessions.filter((s) => {
+      if (ui.overviewPeriod !== 'all' && !(s.date || '').startsWith(ui.overviewPeriod)) return false;
+      if (ui.overviewType !== 'all' && s.chargeType !== ui.overviewType) return false;
+      return true;
+    });
+  }
+
+  function renderOverview() {
+    // Populate period dropdown
+    const periodSel = document.getElementById('overview-period');
+    const monthsSet = [...new Set(state.sessions.map((s) => (s.date || '').slice(0, 7)).filter((m) => m.length === 7))].sort().reverse();
+    const prevVal = ui.overviewPeriod;
+    periodSel.innerHTML = '<option value="all">Gesamter Zeitraum</option>' +
+      monthsSet.map((m) => `<option value="${m}">${fmtMonthLabel(m)}</option>`).join('');
+    if (prevVal === 'all' || monthsSet.includes(prevVal)) periodSel.value = prevVal;
+    else { ui.overviewPeriod = 'all'; periodSel.value = 'all'; }
+
+    const sessions = getFilteredOverviewSessions();
+    const billingMonths = ui.overviewPeriod === 'all' ? getBillingMonthsCount(sessions) : 1;
+    const currentTariffs = state.tariffs.filter((t) => t.isCurrent);
+    const monthlyBaseSum = currentTariffs.reduce((acc, t) => acc + (Number(t.monthlyFee) || 0), 0);
+    const totalBaseFee = sessions.length ? monthlyBaseSum * billingMonths : 0;
+
+    const totalSessionCost = sessions.reduce((a, s) => a + (Number(s.costEur) || 0), 0);
+    const totalCost = totalSessionCost + totalBaseFee;
+    const totalKwh = sessions.reduce((a, s) => a + (Number(s.kwh) || 0), 0);
+    const acCount = sessions.filter((s) => s.chargeType === 'AC').length;
+    const dcCount = sessions.length - acCount;
+
+    document.getElementById('overview-period-note').textContent =
+      sessions.length ? `${billingMonths} Abrechnungsmonat${billingMonths > 1 ? 'e' : ''} · ${currentTariffs.length} aktive${currentTariffs.length === 1 ? 'r' : ''} Tarif${currentTariffs.length === 1 ? '' : 'e'}` : 'Keine Daten';
+
+    document.getElementById('kpi-total-cost').textContent = fmtEur(totalCost);
+    document.getElementById('kpi-cost-sub').textContent = `davon ${fmtEur(totalBaseFee)} Grundgebühr (${billingMonths} Mo.)`;
+    document.getElementById('kpi-total-kwh').textContent = fmtKwh(totalKwh);
+    document.getElementById('kpi-kwh-sub').textContent = `${sessions.length} Vorgänge (${dcCount} DC · ${acCount} AC)`;
+    document.getElementById('kpi-avg-price').textContent = totalKwh > 0 ? fmtRate(totalCost / totalKwh) : '—';
+    document.getElementById('kpi-avg-sub').textContent = totalKwh > 0 ? `ohne Grundgebühr: ${fmtRate(totalSessionCost / totalKwh)}` : '—';
+
+    // Compute quick best savings for KPI 4
+    const savEl = document.getElementById('kpi-best-savings');
+    const savSub = document.getElementById('kpi-savings-sub');
+    if (sessions.length && state.tariffs.length) {
+      const singles = state.tariffs.map((t) => simulateSingleTariff(sessions, t, billingMonths, 1, 0));
+      const bestSingle = singles.sort((a, b) => a.total - b.total)[0];
+      const bestMix = simulateBestTwoTariffMix(sessions, state.tariffs, billingMonths, 1, 0);
+      let bestCost = bestSingle.total;
+      let bestName = bestSingle.tariff.name;
+      if (bestMix && bestMix.total < bestCost) {
+        bestCost = bestMix.total;
+        bestName = `${bestMix.tariffs[0].name} + ${bestMix.tariffs[1].name}`;
+      }
+      const diff = totalCost - bestCost;
+      if (diff > 0.5) {
+        savEl.textContent = `−${fmtEur(diff)}`;
+        savEl.style.color = 'var(--success)';
+        savSub.textContent = `mit ${bestName}`;
+      } else {
+        savEl.textContent = 'Optimal';
+        savEl.style.color = 'var(--primary)';
+        savSub.textContent = 'Dein aktueller Mix ist bereits top';
+      }
+    } else {
+      savEl.textContent = '—';
+      savSub.textContent = 'Tarife hinterlegen für Vergleich';
+    }
+
+    // Update metric toggle styles
+    document.querySelectorAll('.msp-metric-btn').forEach((b) => {
+      const active = b.dataset.metric === ui.mspMetric;
+      b.style.background = active ? 'var(--primary)' : 'transparent';
+      b.style.color = active ? 'var(--primary-foreground)' : 'var(--muted-foreground)';
+    });
+    document.querySelectorAll('.cpo-metric-btn').forEach((b) => {
+      const active = b.dataset.metric === ui.cpoMetric;
+      b.style.background = active ? 'var(--primary)' : 'transparent';
+      b.style.color = active ? 'var(--primary-foreground)' : 'var(--muted-foreground)';
+    });
+
+    // Render MSP horizontal bars
+    renderGroupedBars('chart-msp', sessions, 'provider', ui.mspMetric, ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)']);
+
+    // Render CPO horizontal bars
+    renderGroupedBars('chart-cpo', sessions, 'operator', ui.cpoMetric, ['var(--chart-3)', 'var(--chart-4)', 'var(--chart-1)', 'var(--chart-5)', 'var(--chart-2)']);
+
+    // Render Monthly SVG Chart
+    renderMonthlySvg(sessions);
+
+    // Render Top Stations
+    renderTopStations(sessions);
+  }
+
+  function renderGroupedBars(containerId, sessions, key, metric, palette) {
+    const el = document.getElementById(containerId);
+    if (!sessions.length) {
+      el.innerHTML = '<div class="text-xs text-[var(--muted-foreground)] py-6 text-center">Keine Ladevorgänge im gewählten Zeitraum.</div>';
+      return;
+    }
+    const map = new Map();
+    sessions.forEach((s) => {
+      const k = s[key] || 'Unbekannt';
+      if (!map.has(k)) map.set(k, { name: k, cost: 0, kwh: 0, count: 0 });
+      const row = map.get(k);
+      row.cost += Number(s.costEur) || 0;
+      row.kwh += Number(s.kwh) || 0;
+      row.count += 1;
+    });
+    const rows = [...map.values()].sort((a, b) => b[metric] - a[metric]);
+    const maxVal = Math.max(...rows.map((r) => r[metric]), 0.001);
+
+    el.innerHTML = rows.map((r, idx) => {
+      const pct = Math.max(4, (r[metric] / maxVal) * 100);
+      const color = palette[idx % palette.length];
+      const avg = r.kwh > 0 ? fmtRate(r.cost / r.kwh) : '—';
+      const rightLabel = metric === 'cost' ? fmtEur(r.cost) : metric === 'kwh' ? fmtKwh(r.kwh) : `${r.count}× geladen`;
+      return `
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <span class="font-medium truncate">${esc(r.name)}</span>
+            <span class="num shrink-0"><strong class="font-semibold">${rightLabel}</strong> <span class="text-[var(--muted-foreground)]">(${r.count}× · ${avg})</span></span>
+          </div>
+          <div class="w-full h-2.5 rounded-full overflow-hidden" style="background: color-mix(in srgb, var(--border) 60%, transparent);">
+            <div class="h-full rounded-full bar-fill" style="width:${pct.toFixed(1)}%; background:${color};"></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderMonthlySvg(sessions) {
+    const el = document.getElementById('chart-monthly');
+    if (!sessions.length) {
+      el.innerHTML = '<div class="text-xs text-[var(--muted-foreground)] py-10 text-center">Keine Daten vorhanden.</div>';
+      return;
+    }
+    const map = new Map();
+    sessions.forEach((s) => {
+      const ym = (s.date || '').slice(0, 7);
+      if (ym.length !== 7) return;
+      if (!map.has(ym)) map.set(ym, { ym, acKwh: 0, dcKwh: 0, cost: 0 });
+      const row = map.get(ym);
+      if (s.chargeType === 'AC') row.acKwh += s.kwh;
+      else row.dcKwh += s.kwh;
+      row.cost += s.costEur;
+    });
+    const data = [...map.values()].sort((a, b) => a.ym.localeCompare(b.ym));
+    const maxKwh = Math.max(...data.map((d) => d.acKwh + d.dcKwh), 10);
+
+    const colW = Math.max(64, Math.min(110, 460 / Math.max(data.length, 1)));
+    const padL = 44, padR = 16, padT = 26, padB = 42;
+    const chartH = 150;
+    const svgW = Math.max(320, padL + padR + data.length * colW);
+    const svgH = padT + chartH + padB;
+    const barW = Math.min(36, colW * 0.52);
+
+    let gridLines = '';
+    for (let i = 0; i <= 3; i++) {
+      const y = padT + chartH - (chartH * i) / 3;
+      const val = Math.round((maxKwh * i) / 3);
+      gridLines += `<line x1="${padL}" y1="${y}" x2="${svgW - padR}" y2="${y}" stroke="var(--border)" stroke-dasharray="${i === 0 ? '' : '3 3'}" />`;
+      gridLines += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="12" fill="var(--muted-foreground)">${val}</text>`;
+    }
+
+    let bars = '';
+    data.forEach((d, idx) => {
+      const cx = padL + idx * colW + colW / 2;
+      const x = cx - barW / 2;
+      const dcH = (d.dcKwh / maxKwh) * chartH;
+      const acH = (d.acKwh / maxKwh) * chartH;
+      const yDc = padT + chartH - dcH;
+      const yAc = yDc - acH;
+      const total = d.dcKwh + d.acKwh;
+
+      bars += `
+        <g>
+          <title>${fmtMonthLabel(d.ym)}: ${fmtKwh(total)} (DC ${fmtKwh(d.dcKwh)}, AC ${fmtKwh(d.acKwh)}) · ${fmtEur(d.cost)}</title>
+          <rect x="${x}" y="${yDc}" width="${barW}" height="${Math.max(0, dcH)}" rx="3" fill="var(--chart-1)" />
+          <rect x="${x}" y="${yAc}" width="${barW}" height="${Math.max(0, acH)}" rx="3" fill="var(--chart-2)" />
+          <text x="${cx}" y="${Math.max(14, yAc - 6)}" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">${Math.round(total)} kWh</text>
+          <text x="${cx}" y="${padT + chartH + 17}" text-anchor="middle" font-size="12" fill="var(--foreground)">${fmtMonthLabel(d.ym).split(' ')[0]}</text>
+          <text x="${cx}" y="${padT + chartH + 33}" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">${Math.round(d.cost)} €</text>
+        </g>
+      `;
+    });
+
+    el.innerHTML = `<svg viewBox="0 0 ${svgW} ${svgH}" class="w-full h-auto block" role="img" aria-label="Monatlicher Ladeverlauf">${gridLines}${bars}</svg>`;
+  }
+
+  function renderTopStations(sessions) {
+    const el = document.getElementById('top-stations-list');
+    if (!sessions.length) {
+      el.innerHTML = '<div class="text-xs text-[var(--muted-foreground)] py-6 text-center">Noch keine Standorte erfasst.</div>';
+      return;
+    }
+    const map = new Map();
+    sessions.forEach((s) => {
+      const k = `${s.station || 'Unbekannt'}||${s.operator || ''}`;
+      if (!map.has(k)) map.set(k, { station: s.station || 'Unbekannt', operator: s.operator || '', kwh: 0, cost: 0, count: 0 });
+      const row = map.get(k);
+      row.kwh += s.kwh;
+      row.cost += s.costEur;
+      row.count += 1;
+    });
+    const top = [...map.values()].sort((a, b) => b.kwh - a.kwh).slice(0, 6);
+    el.innerHTML = top.map((t, i) => `
+      <div class="flex items-center justify-between gap-2 py-2 ${i > 0 ? 'border-t border-[var(--border)]' : ''} text-xs">
+        <div class="min-w-0">
+          <div class="font-medium truncate">${esc(t.station)}</div>
+          <div class="text-[var(--muted-foreground)] truncate">${esc(t.operator)} · ${t.count}× geladen</div>
+        </div>
+        <div class="text-right shrink-0 num">
+          <div class="font-semibold">${fmtKwh(t.kwh)}</div>
+          <div class="text-[var(--muted-foreground)]">${fmtEur(t.cost)}</div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  // =========================================================================
+  // 8. RENDERING: SESSIONS TAB
+  // =========================================================================
+  function renderSessions() {
+    const provSel = document.getElementById('sessions-filter-provider');
+    const curProv = provSel.value || 'all';
+    const providers = [...new Set(state.sessions.map((s) => s.provider).filter(Boolean))].sort();
+    provSel.innerHTML = '<option value="all">Alle Anbieter</option>' + providers.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join('');
+    provSel.value = providers.includes(curProv) ? curProv : 'all';
+
+    const q = (document.getElementById('sessions-search').value || '').trim().toLowerCase();
+    const fProv = provSel.value;
+    const fType = document.getElementById('sessions-filter-type').value;
+
+    const filtered = state.sessions
+      .filter((s) => {
+        if (fProv !== 'all' && s.provider !== fProv) return false;
+        if (fType !== 'all' && s.chargeType !== fType) return false;
+        if (q) {
+          const hay = `${s.date} ${s.provider} ${s.operator} ${s.station}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+    const tbody = document.getElementById('sessions-tbody');
+    const empty = document.getElementById('sessions-empty');
+    if (!filtered.length) {
+      tbody.innerHTML = '';
+      empty.classList.remove('hidden');
+      return;
+    }
+    empty.classList.add('hidden');
+    tbody.innerHTML = filtered.map((s) => {
+      const rate = s.kwh > 0 ? s.costEur / s.kwh : 0;
+      const badgeStyle = s.chargeType === 'AC'
+        ? 'background: color-mix(in srgb, var(--chart-2) 16%, transparent); color: var(--chart-2);'
+        : 'background: color-mix(in srgb, var(--chart-1) 16%, transparent); color: var(--chart-1);';
+      return `
+        <tr class="hover:bg-[var(--background)] transition">
+          <td class="py-2.5 px-3 num whitespace-nowrap">${fmtDateDE(s.date)}</td>
+          <td class="py-2.5 px-3 font-medium whitespace-nowrap">${esc(s.provider)}</td>
+          <td class="py-2.5 px-3 whitespace-nowrap">${esc(s.operator)}</td>
+          <td class="py-2.5 px-3 max-w-[200px] truncate" title="${esc(s.station)}">${esc(s.station)}</td>
+          <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-full text-xs font-medium" style="${badgeStyle}">${esc(s.chargeType)}</span></td>
+          <td class="py-2.5 px-3 text-right num whitespace-nowrap">${s.kwh.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 2 })}</td>
+          <td class="py-2.5 px-3 text-right num text-[var(--muted-foreground)] whitespace-nowrap">${s.durationMin ? s.durationMin + ' Min' : '—'}</td>
+          <td class="py-2.5 px-3 text-right num font-medium whitespace-nowrap">${fmtEur(s.costEur)}</td>
+          <td class="py-2.5 px-3 text-right num text-[var(--muted-foreground)] whitespace-nowrap">${fmtRate(rate)}</td>
+          <td class="py-2.5 px-3 text-right whitespace-nowrap">
+            <button data-edit-session="${s.id}" class="underline text-[var(--muted-foreground)] hover:text-[var(--foreground)] mr-2 cursor-pointer">Bearb.</button>
+            <button data-del-session="${s.id}" class="underline cursor-pointer" style="color: var(--error);">Löschen</button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  // =========================================================================
+  // 9. RENDERING: TARIFFS TAB
+  // =========================================================================
+  function renderTariffs() {
+    const tmplSel = document.getElementById('tariff-template-select');
+    if (tmplSel.options.length <= 1) {
+      TARIFF_TEMPLATES.forEach((t, idx) => {
+        const opt = document.createElement('option');
+        opt.value = String(idx);
+        opt.textContent = `${t.name} (${fmtEur(t.monthlyFee)}/Mo)`;
+        tmplSel.appendChild(opt);
+      });
+    }
+
+    const current = state.tariffs.filter((t) => t.isCurrent);
+    const others = state.tariffs.filter((t) => !t.isCurrent);
+
+    const feeSum = current.reduce((a, t) => a + (Number(t.monthlyFee) || 0), 0);
+    document.getElementById('current-fee-sum').textContent = `Summe Grundgebühren: ${fmtEur(feeSum)} / Monat`;
+
+    const cardHtml = (t) => `
+      <div class="card-surface p-4 flex flex-col justify-between gap-3">
+        <div class="space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-semibold text-sm truncate">${esc(t.name)}</div>
+              <div class="text-xs text-[var(--muted-foreground)] truncate">${esc(t.notes || 'Keine Zusatznotiz')}</div>
+            </div>
+            <span class="shrink-0 px-2.5 py-0.5 rounded-full text-xs font-semibold num" style="background: color-mix(in srgb, ${t.isCurrent ? 'var(--primary)' : 'var(--muted-foreground)'} 14%, transparent); color: ${t.isCurrent ? 'var(--primary)' : 'var(--muted-foreground)'};">
+              ${fmtEur(t.monthlyFee)}/Mo
+            </span>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-xs">
+            <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">DC Eigennetz</div>
+              <div class="font-semibold num">${fmtRate(t.dcOwn)}</div>
+            </div>
+            <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">DC Roaming</div>
+              <div class="font-semibold num">${fmtRate(t.dcRoaming)}</div>
+            </div>
+            <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">AC Eigennetz</div>
+              <div class="font-semibold num">${fmtRate(t.acOwn)}</div>
+            </div>
+            <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)]">AC Roaming</div>
+              <div class="font-semibold num">${fmtRate(t.acRoaming)}</div>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--muted-foreground)]">
+            ${t.ionityPrice !== null && t.ionityPrice !== '' ? `<span>Ionity: <strong class="text-[var(--foreground)] num">${fmtRate(t.ionityPrice)}</strong></span>` : ''}
+            ${t.includedKwh > 0 ? `<span>Freimenge: <strong class="text-[var(--foreground)] num">${t.includedKwh} kWh/Mo</strong></span>` : ''}
+            ${t.ownNetworkKeywords ? `<span>Eigennetz: <strong class="text-[var(--foreground)]">${esc(t.ownNetworkKeywords)}</strong></span>` : ''}
+            <span>Blockiergebühr: ${t.blockingFeeEnabled ? `ab ${t.blockingFreeMinAC}/${t.blockingFreeMinDC} Min (${fmtEur(t.blockingFeePerMin)}/Min)` : 'keine'}</span>
+          </div>
+        </div>
+        <div class="flex items-center justify-between pt-2 border-t border-[var(--border)] text-xs">
+          <button data-toggle-current="${t.id}" class="underline text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
+            ${t.isCurrent ? 'Als Vergleichstarif markieren' : 'Als meinen Tarif markieren'}
+          </button>
+          <div class="flex items-center gap-3">
+            <button data-edit-tariff="${t.id}" class="underline font-medium cursor-pointer" style="color: var(--primary);">Bearbeiten</button>
+            <button data-del-tariff="${t.id}" class="underline cursor-pointer" style="color: var(--error);">Entfernen</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('current-tariffs-grid').innerHTML = current.length
+      ? current.map(cardHtml).join('')
+      : '<div class="card-surface p-6 text-xs text-[var(--muted-foreground)] col-span-full text-center">Noch kein aktueller Anbieter hinterlegt. Markiere einen Tarif oder füge eine Vorlage hinzu.</div>';
+
+    document.getElementById('compare-tariffs-grid').innerHTML = others.length
+      ? others.map(cardHtml).join('')
+      : '<div class="card-surface p-6 text-xs text-[var(--muted-foreground)] col-span-full text-center">Füge oben über „Vorlage hinzufügen“ oder „Eigener Tarif“ weitere Anbieter zum Vergleichen hinzu.</div>';
+  }
+
+  // =========================================================================
+  // 10. RENDERING: WHAT-IF COMPARISON TAB
+  // =========================================================================
+  function renderCompare() {
+    const sessions = state.sessions;
+    const autoMonths = getBillingMonthsCount(sessions);
+    const monthsInput = document.getElementById('compare-months');
+    if (ui.compareMonths === null) ui.compareMonths = autoMonths;
+    monthsInput.value = ui.compareMonths;
+
+    const scaleBtn = document.getElementById('btn-scale-year');
+    scaleBtn.style.background = ui.compareScaleYear ? 'var(--primary)' : 'var(--background)';
+    scaleBtn.style.color = ui.compareScaleYear ? 'var(--primary-foreground)' : 'var(--foreground)';
+
+    const months = ui.compareScaleYear ? 12 : Math.max(1, Number(ui.compareMonths) || autoMonths);
+    const scaleFactor = ui.compareScaleYear ? (12 / Math.max(1, autoMonths)) : 1;
+    const shiftFraction = ui.whatIfOwnShift / 100;
+
+    document.getElementById('whatif-own-shift').value = ui.whatIfOwnShift;
+    document.getElementById('whatif-own-shift-label').textContent = `${ui.whatIfOwnShift} %`;
+
+    const summaryEl = document.getElementById('compare-summary-cards');
+    const barsEl = document.getElementById('compare-bars');
+    const mixEl = document.getElementById('optimal-mix-card');
+    const inspSel = document.getElementById('inspector-tariff-select');
+    const inspTbody = document.getElementById('inspector-tbody');
+
+    if (!sessions.length || !state.tariffs.length) {
+      summaryEl.innerHTML = '<div class="card-surface p-6 text-xs text-[var(--muted-foreground)] col-span-full text-center">Lade mindestens einen Ladevorgang und einen Tarif, um den Was-wäre-wenn Vergleich zu starten.</div>';
+      barsEl.innerHTML = '';
+      mixEl.innerHTML = '';
+      inspTbody.innerHTML = '';
+      return;
+    }
+
+    // Current baseline
+    const currentTariffs = state.tariffs.filter((t) => t.isCurrent);
+    const currentMonthlyFee = currentTariffs.reduce((a, t) => a + (Number(t.monthlyFee) || 0), 0);
+    const actualSessionCost = sessions.reduce((a, s) => a + s.costEur, 0) * scaleFactor;
+    const actualBaseFee = currentMonthlyFee * months;
+    const actualTotal = actualSessionCost + actualBaseFee;
+    const totalKwh = sessions.reduce((a, s) => a + s.kwh, 0) * scaleFactor;
+
+    // Simulate all single tariffs
+    const singleResults = state.tariffs
+      .map((t) => simulateSingleTariff(sessions, t, months, scaleFactor, shiftFraction))
+      .sort((a, b) => a.total - b.total);
+
+    // Simulate optimal 2-tariff mix
+    const bestMix = simulateBestTwoTariffMix(sessions, state.tariffs, months, scaleFactor, shiftFraction);
+
+    const bestSingle = singleResults[0];
+    const winnerTotal = (bestMix && bestMix.total < bestSingle.total) ? bestMix.total : bestSingle.total;
+    const winnerLabel = (bestMix && bestMix.total < bestSingle.total)
+      ? `${bestMix.tariffs[0].name} + ${bestMix.tariffs[1].name}`
+      : bestSingle.tariff.name;
+    const savings = actualTotal - winnerTotal;
+    const savingsPct = actualTotal > 0 ? (savings / actualTotal) * 100 : 0;
+
+    // Summary Cards
+    summaryEl.innerHTML = `
+      <div class="card-surface p-4 space-y-1">
+        <div class="text-xs text-[var(--muted-foreground)]">Dein Ist-Stand (${months} Mo.${ui.compareScaleYear ? ', hochgerechnet' : ''})</div>
+        <div class="text-xl font-semibold num">${fmtEur(actualTotal)}</div>
+        <div class="text-xs text-[var(--muted-foreground)] num">Laden: ${fmtEur(actualSessionCost)} + Grundgeb.: ${fmtEur(actualBaseFee)} · Ø ${fmtRate(actualTotal / totalKwh)}</div>
+      </div>
+      <div class="card-surface p-4 space-y-1">
+        <div class="text-xs text-[var(--muted-foreground)]">Günstigste Option</div>
+        <div class="text-xl font-semibold num" style="color: var(--primary);">${fmtEur(winnerTotal)}</div>
+        <div class="text-xs text-[var(--foreground)] font-medium truncate" title="${esc(winnerLabel)}">${esc(winnerLabel)}</div>
+      </div>
+      <div class="card-surface p-4 space-y-1">
+        <div class="text-xs text-[var(--muted-foreground)]">Mögliche Ersparnis</div>
+        <div class="text-xl font-semibold num" style="color: ${savings > 0.5 ? 'var(--success)' : 'var(--foreground)'};">
+          ${savings > 0.5 ? `−${fmtEur(savings)} (${savingsPct.toFixed(1)} %)` : 'Bereits optimal'}
+        </div>
+        <div class="text-xs text-[var(--muted-foreground)]">${savings > 0.5 ? `Entspricht ca. ${fmtEur(savings / months)} / Monat` : 'Kein anderer Tarif ist günstiger'}</div>
+      </div>
+    `;
+
+    document.getElementById('compare-baseline-badge').textContent = `Ist-Stand: ${fmtEur(actualTotal)}`;
+
+    // Build combined sorted comparison list
+    const entries = singleResults.map((r) => ({
+      name: r.tariff.name,
+      isCurrent: r.tariff.isCurrent,
+      isMix: false,
+      total: r.total,
+      baseFee: r.baseFee,
+      avgRate: r.avgRate,
+      diff: r.total - actualTotal
+    }));
+
+    if (bestMix) {
+      entries.push({
+        name: `Optimaler 2er-Mix: ${bestMix.tariffs[0].name} + ${bestMix.tariffs[1].name}`,
+        isCurrent: false,
+        isMix: true,
+        total: bestMix.total,
+        baseFee: bestMix.baseFee,
+        avgRate: bestMix.avgRate,
+        diff: bestMix.total - actualTotal
+      });
+    }
+
+    entries.push({
+      name: 'Dein aktueller Ist-Stand (Rechnungen + aktive Grundgebühr)',
+      isCurrent: true,
+      isBaseline: true,
+      total: actualTotal,
+      baseFee: actualBaseFee,
+      avgRate: actualTotal / totalKwh,
+      diff: 0
+    });
+
+    entries.sort((a, b) => a.total - b.total);
+    const maxTotal = Math.max(...entries.map((e) => e.total), 1);
+
+    barsEl.innerHTML = entries.map((e) => {
+      const pct = Math.max(5, (e.total / maxTotal) * 100);
+      const isCheaper = e.diff < -0.5;
+      const isMore = e.diff > 0.5;
+      const barColor = e.isBaseline
+        ? 'var(--muted-foreground)'
+        : e.isMix
+          ? 'var(--success)'
+          : isCheaper
+            ? 'var(--chart-2)'
+            : 'var(--chart-1)';
+      const diffBadge = e.isBaseline
+        ? '<span class="text-[var(--muted-foreground)]">Basis</span>'
+        : isCheaper
+          ? `<span class="font-semibold" style="color: var(--success);">−${fmtEur(Math.abs(e.diff))} günstiger</span>`
+          : isMore
+            ? `<span style="color: var(--error);">+${fmtEur(e.diff)} teurer</span>`
+            : '<span class="text-[var(--muted-foreground)]">gleich</span>';
+
+      return `
+        <div class="space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="font-medium truncate">${esc(e.name)}</span>
+              ${e.isMix ? '<span class="px-1.5 py-0.5 rounded text-[11px] font-semibold" style="background: color-mix(in srgb, var(--success) 16%, transparent); color: var(--success);">EMPFEHLUNG</span>' : ''}
+              ${e.isCurrent && !e.isBaseline ? '<span class="px-1.5 py-0.5 rounded text-[11px]" style="background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary);">Aktuell</span>' : ''}
+            </div>
+            <div class="flex items-center gap-3 num shrink-0">
+              <span>${diffBadge}</span>
+              <span class="font-semibold">${fmtEur(e.total)}</span>
+              <span class="text-[var(--muted-foreground)]">(${fmtRate(e.avgRate)})</span>
+            </div>
+          </div>
+          <div class="w-full h-3 rounded-full overflow-hidden" style="background: color-mix(in srgb, var(--border) 55%, transparent);">
+            <div class="h-full rounded-full bar-fill" style="width:${pct.toFixed(1)}%; background:${barColor};"></div>
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)] num">
+            Grundgebühr (${months} Mo.): ${fmtEur(e.baseFee)} · Ladeenergie &amp; Gebühren: ${fmtEur(e.total - e.baseFee)}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    // Optimal Mix Card
+    if (bestMix) {
+      const mixDiff = actualTotal - bestMix.total;
+      mixEl.classList.remove('hidden');
+      mixEl.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-semibold">Optimaler 2-Anbieter-Mix</h3>
+            <p class="text-xs text-[var(--muted-foreground)]">Wenn du jede Ladung automatisch über den jeweils günstigeren der beiden Tarife abrechnest</p>
+          </div>
+          <span class="text-xs font-semibold num" style="color: ${mixDiff > 0 ? 'var(--success)' : 'var(--muted-foreground)'};">
+            ${mixDiff > 0 ? `Spart ${fmtEur(mixDiff)} gegenüber Ist-Stand` : 'Nicht günstiger als Ist-Stand'}
+          </span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          ${bestMix.split.map((sp) => `
+            <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
+              <div class="font-semibold">${esc(sp.tariff.name)}</div>
+              <div class="text-[var(--muted-foreground)]">${sp.sessions} Ladevorgänge · ${fmtKwh(sp.kwh)}</div>
+              <div class="num">Ladekosten: <strong>${fmtEur(sp.variableCost)}</strong> + Grundgebühr: <strong>${fmtEur(sp.baseFee)}</strong></div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    } else {
+      mixEl.classList.add('hidden');
+    }
+
+    // Session-by-session inspector
+    const prevInsp = ui.inspectorTariffId;
+    inspSel.innerHTML = state.tariffs.map((t) => `<option value="${t.id}">${esc(t.name)} (${fmtEur(t.monthlyFee)}/Mo)</option>`).join('');
+    const chosenId = state.tariffs.some((t) => t.id === prevInsp) ? prevInsp : bestSingle.tariff.id;
+    ui.inspectorTariffId = chosenId;
+    inspSel.value = chosenId;
+
+    const chosenTariff = state.tariffs.find((t) => t.id === chosenId) || state.tariffs[0];
+    inspTbody.innerHTML = [...sessions]
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+      .map((s) => {
+        const p = priceSessionWithTariff(s, chosenTariff, shiftFraction);
+        const diff = p.total - s.costEur;
+        const diffColor = diff < -0.05 ? 'var(--success)' : diff > 0.05 ? 'var(--error)' : 'var(--muted-foreground)';
+        return `
+          <tr>
+            <td class="py-2 px-2.5 num whitespace-nowrap">${fmtDateDE(s.date)}</td>
+            <td class="py-2 px-2.5">
+              <div class="font-medium">${esc(s.operator)}</div>
+              <div class="text-[var(--muted-foreground)] truncate max-w-[180px]">${esc(s.station)}</div>
+            </td>
+            <td class="py-2 px-2.5">${esc(s.chargeType)}</td>
+            <td class="py-2 px-2.5 text-right num">${s.kwh.toFixed(1)}</td>
+            <td class="py-2 px-2.5 text-right num">${fmtEur(s.costEur)}</td>
+            <td class="py-2 px-2.5 text-[var(--muted-foreground)]">${esc(p.label)} (${fmtRate(p.effectiveRate)})${p.blockingFee > 0 ? ` + ${fmtEur(p.blockingFee)} Block.` : ''}</td>
+            <td class="py-2 px-2.5 text-right num font-medium">${fmtEur(p.total)}</td>
+            <td class="py-2 px-2.5 text-right num font-semibold" style="color:${diffColor};">${diff >= 0 ? '+' : '−'}${fmtEur(Math.abs(diff))}</td>
+          </tr>
+        `;
+      }).join('');
+  }
+
+  // =========================================================================
+  // 11. MASTER RENDER & TAB SWITCHING
+  // =========================================================================
+  function renderAll() {
+    // Demo banner
+    document.getElementById('demo-banner').classList.toggle('hidden', !state.isDemo);
+
+    // Tabs styling
+    ['overview', 'sessions', 'tariffs', 'compare'].forEach((t) => {
+      const btn = document.getElementById(`tab-${t}`);
+      const panel = document.getElementById(`panel-${t}`);
+      const active = ui.activeTab === t;
+      panel.classList.toggle('hidden', !active);
+      btn.style.borderColor = active ? 'var(--primary)' : 'transparent';
+      btn.style.color = active ? 'var(--primary)' : 'var(--muted-foreground)';
+    });
+
+    if (ui.activeTab === 'overview') renderOverview();
+    if (ui.activeTab === 'sessions') renderSessions();
+    if (ui.activeTab === 'tariffs') renderTariffs();
+    if (ui.activeTab === 'compare') renderCompare();
+  }
+
+  // =========================================================================
+  // 12. PDF / CSV / TEXT IMPORT FLOW
+  // =========================================================================
+  async function handleFilesUpload(fileList) {
+    if (!fileList || !fileList.length) return;
+    const allRows = [];
+    const rawTexts = [];
+    const fileNames = [];
+
+    for (const file of Array.from(fileList)) {
+      fileNames.push(file.name);
+      if (/\.csv$/i.test(file.name) || file.type === 'text/csv') {
+        const text = await file.text();
+        rawTexts.push(`=== ${file.name} ===\n${text.slice(0, 3000)}`);
+        allRows.push(...parseCsvText(text, file.name));
+      } else {
+        try {
+          const buf = await file.arrayBuffer();
+          const extracted = await extractTextFromPdfArrayBuffer(buf);
+          rawTexts.push(`=== ${file.name} ===\n${extracted || '(Kein eingebetteter Text gefunden — evtl. Scan-PDF)'}`);
+          if (extracted.trim()) {
+            const parsed = parseInvoiceText(extracted, file.name);
+            allRows.push(...parsed.sessions);
+          }
+        } catch (err) {
+          rawTexts.push(`=== ${file.name} ===\nFehler beim Lesen: ${err.message}`);
+        }
+      }
+    }
+
+    openImportModal(allRows, rawTexts.join('\n\n'), `Datei(en): ${fileNames.join(', ')}`, false);
+  }
+
+  function openImportModal(rows, rawText, subtitle, pasteMode = false) {
+    ui.pendingImportRows = rows;
+    document.getElementById('import-subtitle').textContent = subtitle;
+    document.getElementById('import-paste-box').classList.toggle('hidden', !pasteMode);
+    document.getElementById('import-raw-text').textContent = rawText || '—';
+    document.getElementById('import-raw-details').classList.toggle('hidden', pasteMode && !rawText);
+
+    const banner = document.getElementById('import-status-banner');
+    if (!pasteMode) {
+      banner.classList.remove('hidden');
+      if (rows.length > 0) {
+        banner.style.background = 'color-mix(in srgb, var(--success) 10%, var(--background))';
+        banner.textContent = `${rows.length} Ladevorgang${rows.length === 1 ? '' : 'e'} automatisch erkannt. Du kannst jeden Wert vor dem Übernehmen noch anpassen.`;
+      } else {
+        banner.style.background = 'color-mix(in srgb, var(--warning) 14%, var(--background))';
+        banner.textContent = 'Es konnten keine Ladevorgänge automatisch erkannt werden (evtl. Scan-PDF oder Sonderlayout). Prüfe den Rohtext unten oder füge Zeilen manuell hinzu.';
+        document.getElementById('import-raw-details').open = true;
+      }
+    } else {
+      banner.classList.add('hidden');
+    }
+
+    renderImportPreviewTable();
+    document.getElementById('modal-import').classList.remove('hidden');
+  }
+
+  function renderImportPreviewTable() {
+    document.getElementById('import-count').textContent = String(ui.pendingImportRows.length);
+    const tbody = document.getElementById('import-preview-tbody');
+    if (!ui.pendingImportRows.length) {
+      tbody.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-[var(--muted-foreground)]">Noch keine Zeilen. Klicke auf „+ Zeile hinzufügen“ oder analysiere Rechnungstext.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = ui.pendingImportRows.map((r, idx) => `
+      <tr>
+        <td class="p-1.5"><input data-imp-idx="${idx}" data-imp-key="date" type="date" value="${esc(r.date)}" class="px-1.5 py-1 w-32" /></td>
+        <td class="p-1.5"><input data-imp-idx="${idx}" data-imp-key="provider" type="text" value="${esc(r.provider)}" class="px-1.5 py-1 w-28" /></td>
+        <td class="p-1.5"><input data-imp-idx="${idx}" data-imp-key="operator" type="text" value="${esc(r.operator)}" class="px-1.5 py-1 w-28" /></td>
+        <td class="p-1.5"><input data-imp-idx="${idx}" data-imp-key="station" type="text" value="${esc(r.station)}" class="px-1.5 py-1 w-36" /></td>
+        <td class="p-1.5">
+          <select data-imp-idx="${idx}" data-imp-key="chargeType" class="px-1.5 py-1">
+            <option value="DC" ${r.chargeType !== 'AC' ? 'selected' : ''}>DC</option>
+            <option value="AC" ${r.chargeType === 'AC' ? 'selected' : ''}>AC</option>
+          </select>
+        </td>
+        <td class="p-1.5"><input data-imp-idx="${idx}" data-imp-key="kwh" type="number" step="0.01" value="${r.kwh}" class="px-1.5 py-1 w-20 text-right num" /></td>
+        <td class="p-1.5"><input data-imp-idx="${idx}" data-imp-key="durationMin" type="number" step="1" value="${r.durationMin || 30}" class="px-1.5 py-1 w-16 text-right num" /></td>
+        <td class="p-1.5"><input data-imp-idx="${idx}" data-imp-key="costEur" type="number" step="0.01" value="${r.costEur}" class="px-1.5 py-1 w-20 text-right num" /></td>
+        <td class="p-1.5 text-right"><button data-imp-del="${idx}" type="button" class="px-1.5 py-0.5 cursor-pointer" style="color:var(--error);">✕</button></td>
+      </tr>
+    `).join('');
+  }
+
+  // =========================================================================
+  // 13. MODALS: SESSION & TARIFF EDITORS
+  // =========================================================================
+  function openSessionModal(session = null) {
+    document.getElementById('modal-session-title').textContent = session ? 'Ladevorgang bearbeiten' : 'Ladevorgang hinzufügen';
+    document.getElementById('sf-id').value = session ? session.id : '';
+    document.getElementById('sf-date').value = session ? session.date : new Date().toISOString().slice(0, 10);
+    document.getElementById('sf-type').value = session ? session.chargeType : 'DC';
+    document.getElementById('sf-provider').value = session ? session.provider : (state.tariffs.find((t) => t.isCurrent)?.name || '');
+    document.getElementById('sf-operator').value = session ? session.operator : '';
+    document.getElementById('sf-station').value = session ? session.station : '';
+    document.getElementById('sf-kwh').value = session ? session.kwh : '';
+    document.getElementById('sf-duration').value = session ? (session.durationMin ?? 30) : 30;
+    document.getElementById('sf-cost').value = session ? session.costEur : '';
+    document.getElementById('modal-session').classList.remove('hidden');
+  }
+
+  function openTariffModal(tariff = null) {
+    document.getElementById('modal-tariff-title').textContent = tariff ? 'Tarif bearbeiten' : 'Neuen Tarif anlegen';
+    document.getElementById('tf-id').value = tariff ? tariff.id : '';
+    document.getElementById('tf-name').value = tariff ? tariff.name : '';
+    document.getElementById('tf-current').value = tariff ? String(!!tariff.isCurrent) : 'false';
+    document.getElementById('tf-monthly').value = tariff ? tariff.monthlyFee : 0;
+    document.getElementById('tf-free-kwh').value = tariff ? (tariff.includedKwh || 0) : 0;
+    document.getElementById('tf-start-fee').value = tariff ? (tariff.startFee || 0) : 0;
+    document.getElementById('tf-ac-own').value = tariff ? tariff.acOwn : 0.49;
+    document.getElementById('tf-ac-roam').value = tariff ? tariff.acRoaming : 0.65;
+    document.getElementById('tf-dc-own').value = tariff ? tariff.dcOwn : 0.49;
+    document.getElementById('tf-dc-roam').value = tariff ? tariff.dcRoaming : 0.69;
+    document.getElementById('tf-ionity').value = (tariff && tariff.ionityPrice !== null && tariff.ionityPrice !== undefined) ? tariff.ionityPrice : '';
+    document.getElementById('tf-keywords').value = tariff ? (tariff.ownNetworkKeywords || '') : '';
+    document.getElementById('tf-block-enabled').checked = tariff ? !!tariff.blockingFeeEnabled : false;
+    document.getElementById('tf-block-ac').value = tariff ? (tariff.blockingFreeMinAC ?? 240) : 240;
+    document.getElementById('tf-block-dc').value = tariff ? (tariff.blockingFreeMinDC ?? 60) : 60;
+    document.getElementById('tf-block-rate').value = tariff ? (tariff.blockingFeePerMin ?? 0.10) : 0.10;
+    document.getElementById('tf-block-cap').value = tariff ? (tariff.blockingFeeCap ?? 12) : 12;
+    document.getElementById('tf-notes').value = tariff ? (tariff.notes || '') : '';
+    syncBlockingFields();
+    document.getElementById('modal-tariff').classList.remove('hidden');
+  }
+
+  function syncBlockingFields() {
+    const enabled = document.getElementById('tf-block-enabled').checked;
+    document.getElementById('tf-block-fields').style.opacity = enabled ? '1' : '0.45';
+  }
+
+  // =========================================================================
+  // 14. EVENT LISTENERS
+  // =========================================================================
+  // Tabs
+  document.querySelectorAll('.tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.activeTab = btn.dataset.tab;
+      renderAll();
+    });
+  });
+
+  // Header & Dropzone file upload
+  const fileInput = document.getElementById('global-pdf-input');
+  document.getElementById('btn-header-upload').addEventListener('click', () => fileInput.click());
+  document.getElementById('btn-dropzone-pick').addEventListener('click', (e) => { e.stopPropagation(); fileInput.click(); });
+  fileInput.addEventListener('change', (e) => {
+    handleFilesUpload(e.target.files);
+    e.target.value = '';
+  });
+
+  const dropzone = document.getElementById('pdf-dropzone');
+  dropzone.addEventListener('click', () => fileInput.click());
+  ['dragenter', 'dragover'].forEach((ev) => dropzone.addEventListener(ev, (e) => {
+    e.preventDefault();
+    dropzone.classList.add('dropzone-active');
+  }));
+  ['dragleave', 'drop'].forEach((ev) => dropzone.addEventListener(ev, (e) => {
+    e.preventDefault();
+    dropzone.classList.remove('dropzone-active');
+  }));
+  dropzone.addEventListener('drop', (e) => handleFilesUpload(e.dataTransfer.files));
+
+  document.getElementById('btn-paste-text').addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.getElementById('paste-raw-input').value = '';
+    openImportModal([], '', 'Rechnungstext einfügen und automatisch auslesen', true);
+  });
+
+  document.getElementById('btn-parse-pasted').addEventListener('click', () => {
+    const txt = document.getElementById('paste-raw-input').value || '';
+    if (!txt.trim()) return;
+    const parsed = parseInvoiceText(txt, 'Eingefügter Text');
+    ui.pendingImportRows = parsed.sessions;
+    document.getElementById('import-raw-text').textContent = txt;
+    renderImportPreviewTable();
+    showToast(`${parsed.sessions.length} Vorgang${parsed.sessions.length === 1 ? '' : 'e'} aus Text erkannt.`, parsed.sessions.length ? 'success' : 'info');
+  });
+
+  // Import modal table edits
+  document.getElementById('import-preview-tbody').addEventListener('input', (e) => {
+    const idx = Number(e.target.dataset.impIdx);
+    const key = e.target.dataset.impKey;
+    if (isNaN(idx) || !key || !ui.pendingImportRows[idx]) return;
+    const val = e.target.type === 'number' ? parseFloat(e.target.value) || 0 : e.target.value;
+    ui.pendingImportRows[idx][key] = val;
+  });
+  document.getElementById('import-preview-tbody').addEventListener('click', (e) => {
+    if (e.target.dataset.impDel !== undefined) {
+      ui.pendingImportRows.splice(Number(e.target.dataset.impDel), 1);
+      renderImportPreviewTable();
+    }
+  });
+  document.getElementById('btn-import-add-row').addEventListener('click', () => {
+    ui.pendingImportRows.push({
+      id: uid(),
+      date: new Date().toISOString().slice(0, 10),
+      provider: state.tariffs.find((t) => t.isCurrent)?.name || 'Ladeanbieter',
+      operator: 'EnBW',
+      station: 'Ladestation',
+      chargeType: 'DC',
+      kwh: 40,
+      durationMin: 30,
+      costEur: 23.60
+    });
+    renderImportPreviewTable();
+  });
+  const closeImport = () => document.getElementById('modal-import').classList.add('hidden');
+  document.getElementById('btn-close-import').addEventListener('click', closeImport);
+  document.getElementById('btn-cancel-import').addEventListener('click', closeImport);
+  document.getElementById('btn-confirm-import').addEventListener('click', () => {
+    const valid = ui.pendingImportRows.filter((r) => r.kwh > 0);
+    if (!valid.length) {
+      showToast('Keine gültigen Ladevorgänge zum Importieren.', 'error');
+      return;
+    }
+    const replaceDemo = document.getElementById('import-replace-demo').checked && state.isDemo;
+    if (replaceDemo) {
+      state.sessions = [...valid];
+      state.isDemo = false;
+    } else {
+      state.sessions = [...valid, ...state.sessions];
+      state.isDemo = false;
+    }
+    ui.compareMonths = null;
+    saveState();
+    closeImport();
+    renderAll();
+    showToast(`${valid.length} Ladevorgang${valid.length === 1 ? '' : 'e'} erfolgreich importiert!`, 'success');
+  });
+
+  // Demo clear
+  document.getElementById('btn-clear-demo').addEventListener('click', () => {
+    state.sessions = [];
+    state.isDemo = false;
+    ui.compareMonths = null;
+    saveState();
+    renderAll();
+    showToast('Beispieldaten geleert. Lade jetzt deine eigenen PDF-Rechnungen hoch!', 'info');
+  });
+
+  // Overview filters
+  document.getElementById('overview-period').addEventListener('change', (e) => { ui.overviewPeriod = e.target.value; renderOverview(); });
+  document.getElementById('overview-type-filter').addEventListener('change', (e) => { ui.overviewType = e.target.value; renderOverview(); });
+  document.querySelectorAll('.msp-metric-btn').forEach((b) => b.addEventListener('click', () => { ui.mspMetric = b.dataset.metric; renderOverview(); }));
+  document.querySelectorAll('.cpo-metric-btn').forEach((b) => b.addEventListener('click', () => { ui.cpoMetric = b.dataset.metric; renderOverview(); }));
+
+  // Sessions tab controls
+  document.getElementById('sessions-search').addEventListener('input', renderSessions);
+  document.getElementById('sessions-filter-provider').addEventListener('change', renderSessions);
+  document.getElementById('sessions-filter-type').addEventListener('change', renderSessions);
+  document.getElementById('btn-manual-session').addEventListener('click', () => openSessionModal(null));
+  document.getElementById('btn-add-session-2').addEventListener('click', () => openSessionModal(null));
+
+  document.getElementById('sessions-tbody').addEventListener('click', (e) => {
+    const editId = e.target.dataset.editSession;
+    const delId = e.target.dataset.delSession;
+    if (editId) {
+      const s = state.sessions.find((x) => x.id === editId);
+      if (s) openSessionModal(s);
+    } else if (delId) {
+      state.sessions = state.sessions.filter((x) => x.id !== delId);
+      ui.compareMonths = null;
+      saveState();
+      renderAll();
+      showToast('Ladevorgang gelöscht.');
+    }
+  });
+
+  // Session Modal
+  const closeSessionModal = () => document.getElementById('modal-session').classList.add('hidden');
+  document.getElementById('btn-close-session').addEventListener('click', closeSessionModal);
+  document.getElementById('btn-cancel-session').addEventListener('click', closeSessionModal);
+  document.getElementById('form-session').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const id = document.getElementById('sf-id').value;
+    const item = {
+      id: id || uid(),
+      date: document.getElementById('sf-date').value,
+      chargeType: document.getElementById('sf-type').value,
+      provider: document.getElementById('sf-provider').value.trim(),
+      operator: document.getElementById('sf-operator').value.trim(),
+      station: document.getElementById('sf-station').value.trim() || 'Ladestation',
+      kwh: parseFloat(document.getElementById('sf-kwh').value) || 0,
+      durationMin: parseInt(document.getElementById('sf-duration').value, 10) || 0,
+      costEur: parseFloat(document.getElementById('sf-cost').value) || 0
+    };
+    if (id) {
+      const idx = state.sessions.findIndex((x) => x.id === id);
+      if (idx !== -1) state.sessions[idx] = item;
+    } else {
+      state.sessions.unshift(item);
+      state.isDemo = false;
+    }
+    ui.compareMonths = null;
+    saveState();
+    closeSessionModal();
+    renderAll();
+    showToast('Ladevorgang gespeichert.', 'success');
+  });
+
+  // CSV Export
+  document.getElementById('btn-export-csv').addEventListener('click', () => {
+    const header = 'Datum;Anbieter;Betreiber;Standort;Ladeart;kWh;Dauer_Min;Kosten_EUR';
+    const rows = state.sessions.map((s) =>
+      [s.date, s.provider, s.operator, s.station, s.chargeType, s.kwh.toFixed(2).replace('.', ','), s.durationMin || '', s.costEur.toFixed(2).replace('.', ',')]
+        .map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';')
+    );
+    downloadBlob([header, ...rows].join('\n'), 'ladecheck-vorgange.csv', 'text/csv;charset=utf-8');
+  });
+
+  // Tariffs tab controls
+  document.getElementById('btn-new-tariff').addEventListener('click', () => openTariffModal(null));
+  document.getElementById('tariff-template-select').addEventListener('change', (e) => {
+    const idx = e.target.value;
+    if (idx === '') return;
+    const tmpl = TARIFF_TEMPLATES[Number(idx)];
+    if (tmpl) {
+      state.tariffs.push({ ...tmpl, id: uid() });
+      saveState();
+      renderAll();
+      showToast(`Tarif „${tmpl.name}“ hinzugefügt.`, 'success');
+    }
+    e.target.value = '';
+  });
+
+  ['current-tariffs-grid', 'compare-tariffs-grid'].forEach((gridId) => {
+    document.getElementById(gridId).addEventListener('click', (e) => {
+      const toggleId = e.target.dataset.toggleCurrent;
+      const editId = e.target.dataset.editTariff;
+      const delId = e.target.dataset.delTariff;
+      if (toggleId) {
+        const t = state.tariffs.find((x) => x.id === toggleId);
+        if (t) { t.isCurrent = !t.isCurrent; saveState(); renderAll(); }
+      } else if (editId) {
+        const t = state.tariffs.find((x) => x.id === editId);
+        if (t) openTariffModal(t);
+      } else if (delId) {
+        state.tariffs = state.tariffs.filter((x) => x.id !== delId);
+        saveState();
+        renderAll();
+        showToast('Tarif entfernt.');
+      }
+    });
+  });
+
+  // Tariff modal
+  const closeTariffModal = () => document.getElementById('modal-tariff').classList.add('hidden');
+  document.getElementById('btn-close-tariff').addEventListener('click', closeTariffModal);
+  document.getElementById('btn-cancel-tariff').addEventListener('click', closeTariffModal);
+  document.getElementById('tf-block-enabled').addEventListener('change', syncBlockingFields);
+  document.getElementById('form-tariff').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const id = document.getElementById('tf-id').value;
+    const ionityRaw = document.getElementById('tf-ionity').value.trim();
+    const item = {
+      id: id || uid(),
+      name: document.getElementById('tf-name').value.trim(),
+      isCurrent: document.getElementById('tf-current').value === 'true',
+      monthlyFee: parseFloat(document.getElementById('tf-monthly').value) || 0,
+      includedKwh: parseFloat(document.getElementById('tf-free-kwh').value) || 0,
+      startFee: parseFloat(document.getElementById('tf-start-fee').value) || 0,
+      acOwn: parseFloat(document.getElementById('tf-ac-own').value) || 0,
+      acRoaming: parseFloat(document.getElementById('tf-ac-roam').value) || 0,
+      dcOwn: parseFloat(document.getElementById('tf-dc-own').value) || 0,
+      dcRoaming: parseFloat(document.getElementById('tf-dc-roam').value) || 0,
+      ionityPrice: ionityRaw === '' ? null : parseFloat(ionityRaw),
+      ownNetworkKeywords: document.getElementById('tf-keywords').value.trim(),
+      blockingFeeEnabled: document.getElementById('tf-block-enabled').checked,
+      blockingFreeMinAC: parseInt(document.getElementById('tf-block-ac').value, 10) || 240,
+      blockingFreeMinDC: parseInt(document.getElementById('tf-block-dc').value, 10) || 60,
+      blockingFeePerMin: parseFloat(document.getElementById('tf-block-rate').value) || 0,
+      blockingFeeCap: parseFloat(document.getElementById('tf-block-cap').value) || 0,
+      notes: document.getElementById('tf-notes').value.trim()
+    };
+    if (id) {
+      const idx = state.tariffs.findIndex((x) => x.id === id);
+      if (idx !== -1) state.tariffs[idx] = item;
+    } else {
+      state.tariffs.push(item);
+    }
+    saveState();
+    closeTariffModal();
+    renderAll();
+    showToast(`Tarif „${item.name}“ gespeichert.`, 'success');
+  });
+
+  // Compare tab controls
+  document.getElementById('compare-months').addEventListener('input', (e) => {
+    ui.compareScaleYear = false;
+    ui.compareMonths = Math.max(1, parseInt(e.target.value, 10) || 1);
+    renderCompare();
+  });
+  document.getElementById('btn-scale-year').addEventListener('click', () => {
+    ui.compareScaleYear = !ui.compareScaleYear;
+    if (!ui.compareScaleYear) ui.compareMonths = getBillingMonthsCount(state.sessions);
+    renderCompare();
+  });
+  document.getElementById('whatif-own-shift').addEventListener('input', (e) => {
+    ui.whatIfOwnShift = parseInt(e.target.value, 10) || 0;
+    renderCompare();
+  });
+  document.getElementById('inspector-tariff-select').addEventListener('change', (e) => {
+    ui.inspectorTariffId = e.target.value;
+    renderCompare();
+  });
+
+  // Backup modal
+  const backupModal = document.getElementById('modal-backup');
+  document.getElementById('btn-backup-menu').addEventListener('click', () => backupModal.classList.remove('hidden'));
+  document.getElementById('btn-close-backup').addEventListener('click', () => backupModal.classList.add('hidden'));
+  document.getElementById('btn-json-export').addEventListener('click', () => {
+    downloadBlob(JSON.stringify(state, null, 2), 'ladecheck-backup.json', 'application/json');
+    showToast('JSON-Backup heruntergeladen.', 'success');
+  });
+  const jsonInput = document.getElementById('json-import-input');
+  document.getElementById('btn-json-import').addEventListener('click', () => jsonInput.click());
+  jsonInput.addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try {
+      const parsed = JSON.parse(await f.text());
+      if (Array.isArray(parsed.sessions) && Array.isArray(parsed.tariffs)) {
+        saveState(parsed);
+        ui.compareMonths = null;
+        backupModal.classList.add('hidden');
+        renderAll();
+        showToast('Backup erfolgreich wiederhergestellt!', 'success');
+      } else {
+        showToast('Ungültiges Backup-Format.', 'error');
+      }
+    } catch (_) {
+      showToast('JSON konnte nicht gelesen werden.', 'error');
+    }
+    e.target.value = '';
+  });
+  document.getElementById('btn-load-demo').addEventListener('click', () => {
+    saveState(createDemoData());
+    ui.compareMonths = null;
+    backupModal.classList.add('hidden');
+    renderAll();
+    showToast('Beispieldaten wiederhergestellt.');
+  });
+  document.getElementById('btn-wipe-all').addEventListener('click', () => {
+    saveState({ sessions: [], tariffs: [], isDemo: false });
+    ui.compareMonths = null;
+    backupModal.classList.add('hidden');
+    renderAll();
+    showToast('Alle Daten gelöscht.');
+  });
+
+  function downloadBlob(content, filename, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // Re-render on live theme change
+  window.addEventListener('themechange', () => renderAll());
+
+
+  // Standalone Light/Dark Theme Toggle
+  const THEME_KEY = "ladecheck_theme";
+  function applyTheme(t) {
+    document.documentElement.setAttribute("data-theme", t);
+    const btn = document.getElementById("btn-theme-toggle");
+    if (btn) btn.textContent = t === "dark" ? "☀️ Hell" : "🌙 Dunkel";
+  }
+  const savedTheme = localStorage.getItem(THEME_KEY) || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  applyTheme(savedTheme);
+  document.getElementById("btn-theme-toggle").addEventListener("click", () => {
+    const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    localStorage.setItem(THEME_KEY, next);
+    applyTheme(next);
+  });
+
+  // Initial render
+  renderAll();
+})();
+</script>
+</body>
+</html>
