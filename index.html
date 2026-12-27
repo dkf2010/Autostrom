@@ -255,13 +255,49 @@
         </div>
         <div class="text-sm font-semibold">PDF-Rechnungen oder CSV hier ablegen oder klicken</div>
         <p class="text-xs text-[var(--muted-foreground)] max-w-xl mx-auto">
-          100 % lokal im Browser — deine Rechnungen verlassen dein Gerät nicht. Erkennt automatisch EnBW mobility+, Ionity, Tesla Supercharger, EWE Go, Maingau, Aral pulse, Shell Recharge, Fastned, Stadtwerke u.v.m.
+          100 % lokal im Browser — deine Rechnungen verlassen dein Gerät nicht. Erkennt u. a. MB.CHARGE Public (Mercedes-Benz), BMW/MINI Charging, EnBW mobility+, Ionity, Tesla, EWE Go, Aral pulse, Maingau, Shell Recharge u.v.m.
         </p>
         <div class="pt-1 flex flex-wrap justify-center gap-2">
           <button id="btn-dropzone-pick" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Dateien auswählen</button>
           <button id="btn-paste-text" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] cursor-pointer">Rechnungstext einfügen</button>
         </div>
       </div>
+
+      <!-- Documentation: Supported Providers & Invoice Formats -->
+      <details class="card-surface p-3.5 text-xs">
+        <summary class="cursor-pointer font-semibold flex items-center justify-between gap-2 select-none">
+          <span>Unterstützte Ladeanbieter &amp; Rechnungsformate (Dokumentation)</span>
+          <span class="text-[var(--muted-foreground)] font-normal">Klicken zum Aufklappen</span>
+        </summary>
+        <div class="mt-3 pt-3 border-t border-[var(--border)] space-y-3 text-[var(--muted-foreground)]">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1.5">
+              <div class="font-semibold text-[var(--foreground)] flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full inline-block" style="background: var(--success);"></span>
+                Spezial-Parser (verifiziert)
+              </div>
+              <p><strong>Digital Charging Solutions (DCS):</strong> MB.CHARGE Public (Mercedes-Benz), BMW Charging, MINI Charging, Charge myHyundai, Kia Charge.</p>
+              <p>Liest die Detailtabelle „Übersicht der Ladevorgänge“ inkl. CPO, Adresse, kWh, Dauer, AC/DC und rechnet Netto-Einzelpreise automatisch inkl. MwSt. in Brutto um.</p>
+            </div>
+            <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1.5">
+              <div class="font-semibold text-[var(--foreground)] flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full inline-block" style="background: var(--primary);"></span>
+                Standard-Erkennung (Text-PDF)
+              </div>
+              <p><strong>Erkannte Marken &amp; Tabellen/Einzelbelege:</strong> EnBW mobility+, EWE Go, Ionity, Tesla Supercharger, Aral pulse, ADAC e-Charge, Maingau, Shell Recharge, Fastned, Allego, Electra, Pfalzwerke, Electroverse, Vattenfall InCharge, Elli (VW Group), Stadtwerke / Ladenetz.</p>
+              <p>Alle erkannten Vorgänge erscheinen vor dem Speichern in einer editierbaren Vorschau.</p>
+            </div>
+            <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1.5">
+              <div class="font-semibold text-[var(--foreground)] flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full inline-block" style="background: var(--warning);"></span>
+                Fallback &amp; Grenzen
+              </div>
+              <p><strong>CSV &amp; Text-Einfügen:</strong> Funktioniert für jeden Anbieter (z. B. exportierte Ladelisten oder aus dem PDF kopierter Text).</p>
+              <p><strong>Nicht automatisch lesbar:</strong> Reine Bild-/Scan-PDFs ohne eingebettete Textschicht sowie passwortgeschützte PDFs.</p>
+            </div>
+          </div>
+        </div>
+      </details>
 
       <!-- Filter & Actions Bar -->
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -681,6 +717,25 @@
 
   const TARIFF_TEMPLATES = [
     {
+      name: 'MB.CHARGE Public L',
+      isCurrent: false,
+      monthlyFee: 9.90,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.37,
+      acRoaming: 0.37,
+      dcOwn: 0.44,
+      dcRoaming: 0.49,
+      ionityPrice: 0.49,
+      ownNetworkKeywords: 'Electra, Mercedes',
+      blockingFeeEnabled: true,
+      blockingFreeMinAC: 180,
+      blockingFreeMinDC: 60,
+      blockingFeePerMin: 0.06,
+      blockingFeeCap: 12,
+      notes: 'Mercedes-Benz (DCS), 9,90 €/Mo brutto (8,32 € netto), inkl. vergünstigter AC/DC-Preise'
+    },
+    {
       name: 'EnBW mobility+ Tarif S',
       isCurrent: false,
       monthlyFee: 0,
@@ -1002,7 +1057,7 @@
     return null;
   }
 
-  function decodePdfString(raw) {
+  function decodePdfString(raw, cmap = null) {
     // Handle escape sequences inside (...)
     let out = '';
     for (let i = 0; i < raw.length; i++) {
@@ -1025,6 +1080,24 @@
         }
       } else {
         out += ch;
+      }
+    }
+    // Support 2-byte big-endian CID literal strings (used by DCS / Mercedes-Benz / BMW / SAP / Apache FOP PDFs)
+    if (cmap && cmap.size > 0 && out.length >= 2 && out.length % 2 === 0) {
+      let cidOut = '';
+      let matched = 0;
+      let zeroHigh = 0;
+      const pairs = out.length / 2;
+      for (let i = 0; i < out.length; i += 2) {
+        const hi = out.charCodeAt(i);
+        const lo = out.charCodeAt(i + 1);
+        if (hi === 0) zeroHigh++;
+        const hex = hi.toString(16).padStart(2, '0').toUpperCase() + lo.toString(16).padStart(2, '0').toUpperCase();
+        if (cmap.has(hex)) { cidOut += cmap.get(hex); matched++; }
+        else cidOut += String.fromCharCode((hi << 8) | lo);
+      }
+      if (zeroHigh >= pairs * 0.5 && matched >= pairs * 0.4) {
+        return cidOut;
       }
     }
     // Map common WinAnsi / PDFDocEncoding high bytes (€ = 0x80 in WinAnsi)
@@ -1156,7 +1229,7 @@
             currentLine = '';
           }
           if (token.startsWith('(')) {
-            currentLine += decodePdfString(token.slice(1, -1));
+            currentLine += decodePdfString(token.slice(1, -1), globalCmap);
           } else if (token.startsWith('<')) {
             currentLine += decodeHexPdfString(token.slice(1, -1), globalCmap);
           } else if (token.startsWith('[')) {
@@ -1166,7 +1239,7 @@
             let im;
             while ((im = itemRe.exec(inner)) !== null) {
               const part = im[1];
-              if (part.startsWith('(')) currentLine += decodePdfString(part.slice(1, -1));
+              if (part.startsWith('(')) currentLine += decodePdfString(part.slice(1, -1), globalCmap);
               else if (part.startsWith('<')) currentLine += decodeHexPdfString(part.slice(1, -1), globalCmap);
               else {
                 const kern = parseFloat(part);
@@ -1184,9 +1257,18 @@
     return lines.join('\n');
   }
 
+  function bytesToRawString(u8) {
+    let out = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < u8.length; i += chunk) {
+      out += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
+    }
+    return out;
+  }
+
   async function extractTextFromPdfArrayBuffer(buffer) {
     const bytes = new Uint8Array(buffer);
-    const latin = new TextDecoder('latin1').decode(bytes);
+    const latin = bytesToRawString(bytes);
 
     // Collect all stream blocks with their preceding dictionary
     const streams = [];
@@ -1226,7 +1308,7 @@
         if (!inflated) continue;
         contentBytes = inflated;
       }
-      const txt = new TextDecoder('latin1').decode(contentBytes);
+      const txt = bytesToRawString(contentBytes);
       if (txt.includes('beginbfchar') || txt.includes('beginbfrange')) {
         const cm = parseToUnicodeCMap(txt);
         cm.forEach((v, k) => mergedCmap.set(k, v));
@@ -1246,11 +1328,18 @@
   // 5. GERMAN EV CHARGING INVOICE PARSER
   // =========================================================================
   const KNOWN_BRANDS = [
+    { name: 'MB.CHARGE Public', cpo: 'MB.CHARGE', patterns: [/mb\.charge/i, /mercedes[\s-]*benz/i, /mercedes\s*me\s*charge/i] },
+    { name: 'BMW Charging', cpo: 'BMW Charging', patterns: [/bmw\s*charging/i] },
+    { name: 'MINI Charging', cpo: 'MINI Charging', patterns: [/mini\s*charging/i] },
+    { name: 'Charge myHyundai', cpo: 'Charge myHyundai', patterns: [/charge\s*myhyundai/i] },
+    { name: 'Kia Charge', cpo: 'Kia Charge', patterns: [/kia\s*charge/i] },
     { name: 'EnBW mobility+', cpo: 'EnBW', patterns: [/enbw/i, /mobility\+/i] },
     { name: 'Ionity', cpo: 'Ionity', patterns: [/ionity/i] },
     { name: 'Tesla', cpo: 'Tesla Supercharger', patterns: [/tesla/i, /supercharger/i] },
     { name: 'EWE Go', cpo: 'EWE Go', patterns: [/ewe\s*go/i] },
     { name: 'Aral pulse', cpo: 'Aral pulse', patterns: [/aral\s*pulse/i, /\baral\b/i] },
+    { name: 'Electra', cpo: 'Electra', patterns: [/\belectra\b/i] },
+    { name: 'HEnW Mobil GmbH', cpo: 'HEnW Mobil GmbH', patterns: [/henw/i, /hamburger\s*energiewerke/i] },
     { name: 'Maingau', cpo: 'Maingau', patterns: [/maingau/i, /einfachstromladen/i] },
     { name: 'Shell Recharge', cpo: 'Shell Recharge', patterns: [/shell\s*recharge/i] },
     { name: 'ADAC e-Charge', cpo: 'Aral pulse', patterns: [/adac\s*e-?charge/i] },
@@ -1288,13 +1377,15 @@
   }
 
   function parseDurationMin(line) {
-    // Match "00:32 h" or "1:15 Std" or "34 min" or "14:10 - 14:44"
+    // Match "00:32 h" or "1:15 Std" or "1:22 hh:mm" or "34 min" or "14:10 - 14:44"
     let m = line.match(/(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})/);
     if (m) {
       let mins = (parseInt(m[3], 10) * 60 + parseInt(m[4], 10)) - (parseInt(m[1], 10) * 60 + parseInt(m[2], 10));
       if (mins < 0) mins += 1440;
       if (mins > 0 && mins < 1440) return mins;
     }
+    m = line.match(/\b(\d{1,2}):(\d{2})\s*hh:mm\b/i);
+    if (m) return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
     m = line.match(/\b(\d{1,3})\s*(?:min|minuten|m)\b/i);
     if (m) return parseInt(m[1], 10);
     m = line.match(/\b(\d{1,2}):(\d{2})\s*(?:h|std|uhr)?\b/i);
@@ -1306,14 +1397,125 @@
     return 30;
   }
 
+  function parseDcsInvoice(lines, rawText, fileName = '') {
+    // Dedicated parser for Digital Charging Solutions GmbH invoices:
+    // MB.CHARGE Public (Mercedes-Benz), BMW Charging, MINI Charging, Charge myHyundai, Kia Charge
+    const tariffMatch = rawText.match(/\b(MB\.CHARGE\s+Public(?:\s+[SML])?|BMW\s+Charging(?:\s+\w+)?|MINI\s+Charging(?:\s+\w+)?|Charge\s+myHyundai(?:\s+\w+)?|Kia\s+Charge(?:\s+\w+)?)/i);
+    const providerName = tariffMatch ? tariffMatch[1].replace(/\s+/g, ' ').trim() : detectBrand(rawText + ' ' + fileName, 'Digital Charging Solutions').name;
+
+    // Detect VAT rate (DCS session tables list Netto values with a footnote "**Bei allen aufgeführten Preisen handelt es sich um Nettowerte.")
+    const vatMatch = rawText.match(/\+?\s*(\d{1,2})\s*%\s*MwSt/i);
+    const vatRate = vatMatch ? parseInt(vatMatch[1], 10) / 100 : 0.19;
+    const isNetto = /Nettowerte/i.test(rawText) || /\+\s*\d{1,2}\s*%\s*MwSt/i.test(rawText);
+    const vatMult = isNetto ? (1 + vatRate) : 1;
+
+    const tsRe = /^(\d{2}\.\d{2}\.\d{4})\s+(\d{2}:\d{2})h\b/;
+    const tsIndices = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (tsRe.test(lines[i])) tsIndices.push(i);
+    }
+    if (!tsIndices.length) return null;
+
+    const sessions = [];
+    for (let t = 0; t < tsIndices.length; t++) {
+      const start = tsIndices[t];
+      const nextStart = t + 1 < tsIndices.length ? tsIndices[t + 1] : Math.min(lines.length, start + 28);
+      const block = [];
+      for (let i = start; i < nextStart && i < start + 28; i++) {
+        const ln = lines[i];
+        if (/^(Digital Charging Solutions GmbH|Rosenstraße|\*Der Zusatzbetrag|\*\*Bei allen|Übersicht der Ladevorgänge|DocInfo>>)/i.test(ln)) break;
+        block.push(ln);
+      }
+
+      const dateIso = parseDateToIso(block[0]);
+      const kwhIdx = block.findIndex((l) => /(\d+(?:[.,]\d+)?)\s*kWh\b/i.test(l));
+      if (kwhIdx === -1) continue;
+
+      const kwhMatch = block[kwhIdx].match(/(\d+(?:[.,]\d+)?)\s*kWh\b/i);
+      const kwh = parseGermanNumber(kwhMatch[1]);
+      if (!kwh || kwh <= 0 || kwh > 300) continue;
+
+      // Extract CPO and Address from lines between timestamp (index 0) and kWh line (kwhIdx)
+      let operator = '';
+      const addrParts = [];
+      let prevEndedWithStar = false;
+      for (let i = 1; i < kwhIdx; i++) {
+        const clean = block[i].replace(/[\u2000-\u200B\u00A0]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!clean) continue;
+        // Skip EVSE-ID line (e.g. "DE * HHM * E937 * 02" or "DE * BPE * E0F214 * 01 *")
+        if (/^[A-Z]{2}\s*\*\s*[A-Z0-9]/i.test(clean)) {
+          prevEndedWithStar = /\*\s*$/.test(clean);
+          continue;
+        }
+        // Skip wrapped EVSE-ID tail (e.g. "03", "06", "18", "01")
+        if (prevEndedWithStar && /^[A-Z0-9]{1,4}$/i.test(clean)) {
+          prevEndedWithStar = false;
+          continue;
+        }
+        prevEndedWithStar = false;
+        if (!operator) operator = clean;
+        else addrParts.push(clean);
+      }
+
+      // Format pipe-separated DCS address ("Stadionstraße 5|22525|Hamburg")
+      let station = addrParts.join(' ')
+        .replace(/\|\s*/g, ', ')
+        .replace(/,\s*,+/g, ',')
+        .replace(/\s+/g, ' ')
+        .trim();
+      // Clean repeated city/country strings sometimes present in CPO metadata (e.g. "Kollaustraße 173, Hamburg, Germany 173, Hamburg, Germany, 22453, Hamburg")
+      station = station.replace(/,\s*Germany\b/gi, '').replace(/\s+,/g, ',');
+      const segs = station.split(',').map((s) => s.trim()).filter(Boolean);
+      const dedupSegs = [];
+      for (const seg of segs) {
+        if (!dedupSegs.some((d) => d.toLowerCase() === seg.toLowerCase())) dedupSegs.push(seg);
+      }
+      station = dedupSegs.join(', ').slice(0, 72);
+      if (!station) station = `${operator || 'Ladestation'}`;
+
+      const tailText = block.slice(kwhIdx).join(' ');
+      const durationMin = parseDurationMin(tailText);
+      const isAC = /\bAC\b/.test(tailText) && !/\bDC\b/.test(tailText);
+
+      // Collect all EUR amounts in the tail; last one is "Gesamtbetrag **" (Netto)
+      const eurMatches = [...tailText.matchAll(/(\d+(?:[.,]\d{2,4}))\s*EUR\b/gi)];
+      const netCost = eurMatches.length ? parseGermanNumber(eurMatches[eurMatches.length - 1][1]) : 0;
+      const grossCost = +(netCost * vatMult).toFixed(2);
+
+      sessions.push({
+        id: uid(),
+        date: dateIso,
+        provider: providerName,
+        operator: operator || 'Unbekannt',
+        station,
+        chargeType: isAC ? 'AC' : 'DC',
+        kwh: +kwh.toFixed(2),
+        durationMin,
+        costEur: grossCost,
+        sourceFile: fileName
+      });
+    }
+
+    if (!sessions.length) return null;
+    const note = isNetto ? `DCS-Rechnung erkannt (${providerName}) · Netto-Einzelpreise inkl. ${Math.round(vatRate * 100)} % MwSt. in Brutto umgerechnet.` : `DCS-Rechnung erkannt (${providerName}).`;
+    return { provider: providerName, sessions, note };
+  }
+
   function parseInvoiceText(rawText, fileName = '') {
     const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+    // 1. Dedicated Digital Charging Solutions (MB.CHARGE / BMW / MINI / Hyundai / Kia) parser
+    if (/Digital\s*Charging\s*Solutions|Übersicht\s+der\s+Ladevorgänge|MB\.CHARGE/i.test(rawText)) {
+      const dcs = parseDcsInvoice(lines, rawText, fileName);
+      if (dcs && dcs.sessions.length > 0) return dcs;
+    }
+
     const fullHeader = lines.slice(0, 25).join(' ') + ' ' + fileName;
     const invoiceBrand = detectBrand(fullHeader, 'Ladeanbieter');
 
     const dateRe = /\b(?:\d{2}\.\d{2}\.\d{2,4}|\d{4}-\d{2}-\d{2})\b/;
     const kwhRe = /(\d+(?:[.,]\d+)?)\s*kWh\b/i;
-    const eurRe = /(?:(\d+(?:[.,]\d{2}))\s*(?:€|EUR\b)|(?:€|EUR\b)\s*(\d+(?:[.,]\d{2})))/i;
+    const eurRe = /(?:(\d+(?:[.,]\d{2,4}))\s*(?:€|EUR\b)|(?:€|EUR\b)\s*(\d+(?:[.,]\d{2,4})))/i;
 
     const results = [];
 
@@ -1321,7 +1523,7 @@
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       // Skip summary/total lines
-      if (/^(gesamt|summe|zwischensumme|rechnungsbetrag|mwst|ust|netto|brutto|grundgeb)/i.test(line)) continue;
+      if (/^(gesamt|summe|zwischensumme|rechnungsbetrag|mwst|ust|netto|brutto|grundgeb|monatliche\s+grundgeb)/i.test(line)) continue;
 
       const dateMatch = line.match(dateRe);
       if (!dateMatch) continue;
@@ -1415,7 +1617,7 @@
       }
     }
 
-    return { provider: invoiceBrand.name, sessions: results };
+    return { provider: invoiceBrand.name, sessions: results, note: '' };
   }
 
   function parseCsvText(csvText, fileName = '') {
@@ -2233,6 +2435,7 @@
     const allRows = [];
     const rawTexts = [];
     const fileNames = [];
+    const notes = [];
 
     for (const file of Array.from(fileList)) {
       fileNames.push(file.name);
@@ -2248,6 +2451,7 @@
           if (extracted.trim()) {
             const parsed = parseInvoiceText(extracted, file.name);
             allRows.push(...parsed.sessions);
+            if (parsed.note) notes.push(parsed.note);
           }
         } catch (err) {
           rawTexts.push(`=== ${file.name} ===\nFehler beim Lesen: ${err.message}`);
@@ -2255,10 +2459,10 @@
       }
     }
 
-    openImportModal(allRows, rawTexts.join('\n\n'), `Datei(en): ${fileNames.join(', ')}`, false);
+    openImportModal(allRows, rawTexts.join('\n\n'), `Datei(en): ${fileNames.join(', ')}`, false, notes.join(' '));
   }
 
-  function openImportModal(rows, rawText, subtitle, pasteMode = false) {
+  function openImportModal(rows, rawText, subtitle, pasteMode = false, extraNote = '') {
     ui.pendingImportRows = rows;
     document.getElementById('import-subtitle').textContent = subtitle;
     document.getElementById('import-paste-box').classList.toggle('hidden', !pasteMode);
@@ -2270,7 +2474,7 @@
       banner.classList.remove('hidden');
       if (rows.length > 0) {
         banner.style.background = 'color-mix(in srgb, var(--success) 10%, var(--background))';
-        banner.textContent = `${rows.length} Ladevorgang${rows.length === 1 ? '' : 'e'} automatisch erkannt. Du kannst jeden Wert vor dem Übernehmen noch anpassen.`;
+        banner.textContent = `${rows.length} Ladevorgang${rows.length === 1 ? '' : 'e'} automatisch erkannt.${extraNote ? ' ' + extraNote : ''} Du kannst jeden Wert vor dem Übernehmen noch anpassen.`;
       } else {
         banner.style.background = 'color-mix(in srgb, var(--warning) 14%, var(--background))';
         banner.textContent = 'Es konnten keine Ladevorgänge automatisch erkannt werden (evtl. Scan-PDF oder Sonderlayout). Prüfe den Rohtext unten oder füge Zeilen manuell hinzu.';
