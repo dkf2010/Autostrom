@@ -353,6 +353,7 @@
           <p class="text-xs text-[var(--muted-foreground)]">Hinterlege deine aktuellen Tarife (inkl. Grundgebühr &amp; Bedingungen) und füge Vergleichsanbieter hinzu.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-load-my-cards" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-90 cursor-pointer" title="Lädt alle 10 Karten aus deiner Ladekarten-Übersicht (ohne Ladevorgänge zu löschen)">Meine Ladekarten laden</button>
           <select id="tariff-template-select" class="px-2.5 py-1.5 text-xs">
             <option value="">+ Vorlage hinzufügen...</option>
           </select>
@@ -715,45 +716,201 @@
   // =========================================================================
   const STORAGE_KEY = 'ladecheck_state_v1';
 
-  const TARIFF_TEMPLATES = [
+  const MY_CHARGING_CARDS = [
     {
-      name: 'MB.CHARGE Public L',
-      isCurrent: false,
+      name: 'MB.Charge L',
+      isCurrent: true,
       monthlyFee: 9.90,
       includedKwh: 0,
       startFee: 0,
-      acOwn: 0.37,
-      acRoaming: 0.37,
-      dcOwn: 0.44,
-      dcRoaming: 0.49,
+      acOwn: 0.46,
+      acRoaming: 0.46,
+      dcOwn: 0.39,
+      dcRoaming: 0.57,
       ionityPrice: 0.49,
-      ownNetworkKeywords: 'Electra, Mercedes',
+      ownNetworkKeywords: 'Mercedes, Mercedes-Benz',
       blockingFeeEnabled: true,
       blockingFreeMinAC: 180,
       blockingFreeMinDC: 60,
       blockingFeePerMin: 0.06,
+      blockingFeePerMinDC: 0.20,
       blockingFeeCap: 12,
-      notes: 'Mercedes-Benz (DCS), 9,90 €/Mo brutto (8,32 € netto), inkl. vergünstigter AC/DC-Preise'
+      notes: 'AC ab 0,46 € · DC 0,57 € (0,39 € Mercedes) · Ionity 0,49 € · Blockiergebühr AC 0,06 €/Min (>3h, 8–21h), DC 0,20 €/Min (>1h) · Grundgebühr befreit bis 24.07.2026'
     },
     {
-      name: 'EnBW mobility+ Tarif S',
-      isCurrent: false,
+      name: 'EWE Go (EWE/SWB & Roaming)',
+      isCurrent: true,
+      monthlyFee: 0,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.52,
+      acRoaming: 0.62,
+      dcOwn: 0.52,
+      dcRoaming: 0.62,
+      ionityPrice: 0.62,
+      ownNetworkKeywords: 'EWE Go, EWE, SWB, McDonald',
+      blockingFeeEnabled: true,
+      blockingFreeMinAC: 240,
+      blockingFreeMinDC: 240,
+      blockingFeePerMin: 0.10,
+      blockingFeeCap: 24,
+      notes: 'EWE/SWB 0,52 € (keine Blockiergebühr) · Roaming 0,62 € (0,10 €/Min >4h, max. 24 €)'
+    },
+    {
+      name: 'Tesla (ohne Abo)',
+      isCurrent: true,
+      monthlyFee: 0,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.79,
+      acRoaming: 0.79,
+      dcOwn: 0.58,
+      dcRoaming: 0.79,
+      ionityPrice: null,
+      ownNetworkKeywords: 'Tesla, Supercharger',
+      blockingFeeEnabled: false,
+      blockingFreeMinAC: 240,
+      blockingFreeMinDC: 60,
+      blockingFeePerMin: 0,
+      blockingFeeCap: 0,
+      notes: 'DC ab 0,58 € (Preis schwankend) · 1,00 €/Min Standzeit (>100 %)'
+    },
+    {
+      name: 'SWM (Ladenetz.de)',
+      isCurrent: true,
       monthlyFee: 0,
       includedKwh: 0,
       startFee: 0,
       acOwn: 0.59,
-      acRoaming: 0.79,
-      dcOwn: 0.59,
-      dcRoaming: 0.79,
+      acRoaming: 0.59,
+      dcOwn: 0.69,
+      dcRoaming: 0.69,
       ionityPrice: null,
+      ownNetworkKeywords: 'SWM, Stadtwerke München, Ladenetz',
+      blockingFeeEnabled: true,
+      blockingFreeMinAC: 240,
+      blockingFreeMinDC: 60,
+      blockingFeePerMin: 0.10,
+      blockingFeeCap: 12,
+      notes: 'AC 0,59 € ab 1.7.26 (vorher 0,49 €) · DC 0,69 € · Blockiergebühr 0,10 €/Min ab 1.7.26'
+    },
+    {
+      name: 'EnBW (Tarif S)',
+      isCurrent: true,
+      monthlyFee: 0,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.59,
+      acRoaming: 0.59,
+      dcOwn: 0.59,
+      dcRoaming: 0.74,
+      ionityPrice: 0.74,
       ownNetworkKeywords: 'EnBW, ODR',
       blockingFeeEnabled: true,
       blockingFreeMinAC: 240,
       blockingFreeMinDC: 240,
       blockingFeePerMin: 0.10,
       blockingFeeCap: 12,
-      notes: 'Ohne Grundgebühr, variabel im Roaming (ca. 0,59–0,89 €)'
+      notes: 'AC/DC EnBW 0,59 € · Ionity/Roaming 0,74 € · 0,10 €/Min (>4h, max. 12 €)'
     },
+    {
+      name: 'Maingau',
+      isCurrent: true,
+      monthlyFee: 0,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.62,
+      acRoaming: 0.62,
+      dcOwn: 0.62,
+      dcRoaming: 0.72,
+      ionityPrice: 0.62,
+      ownNetworkKeywords: 'Maingau',
+      blockingFeeEnabled: true,
+      blockingFreeMinAC: 180,
+      blockingFreeMinDC: 60,
+      blockingFeePerMin: 0.10,
+      blockingFeeCap: 12,
+      notes: 'AC 0,62 € · DC 0,62–0,82 € · Ionity 0,62 € · AC >3h / DC >1h je 0,10 €/Min (max. 12 €)'
+    },
+    {
+      name: 'Pump',
+      isCurrent: true,
+      monthlyFee: 0,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.52,
+      acRoaming: 0.52,
+      dcOwn: 0.62,
+      dcRoaming: 0.62,
+      ionityPrice: null,
+      ownNetworkKeywords: 'Pump',
+      blockingFeeEnabled: false,
+      blockingFreeMinAC: 240,
+      blockingFreeMinDC: 60,
+      blockingFeePerMin: 0,
+      blockingFeeCap: 0,
+      notes: 'Preis ab (AC 0,52 €, DC 0,62 €) · Blockiergebühr unterschiedlich'
+    },
+    {
+      name: 'Lidl / Kaufland',
+      isCurrent: true,
+      monthlyFee: 0,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.29,
+      acRoaming: 0.79,
+      dcOwn: 0.48,
+      dcRoaming: 0.79,
+      ionityPrice: null,
+      ownNetworkKeywords: 'Lidl, Kaufland',
+      blockingFeeEnabled: false,
+      blockingFreeMinAC: 240,
+      blockingFreeMinDC: 60,
+      blockingFeePerMin: 0,
+      blockingFeeCap: 0,
+      notes: 'AC 0,29 € (?) · DC 0,48 € (?) · Aktuell nicht möglich'
+    },
+    {
+      name: 'Entega',
+      isCurrent: true,
+      monthlyFee: 0,
+      includedKwh: 0,
+      startFee: 0,
+      acOwn: 0.53,
+      acRoaming: 0.53,
+      dcOwn: 0.59,
+      dcRoaming: 0.59,
+      ionityPrice: null,
+      ownNetworkKeywords: 'Entega',
+      blockingFeeEnabled: false,
+      blockingFreeMinAC: 240,
+      blockingFreeMinDC: 60,
+      blockingFeePerMin: 0,
+      blockingFeeCap: 0,
+      notes: 'AC 0,53 € · DC ab 0,59 € · ohne Grundgebühr'
+    },
+    {
+      name: 'ChargeNow',
+      isCurrent: true,
+      monthlyFee: 0,
+      includedKwh: 0,
+      startFee: 0.35,
+      acOwn: 0.55,
+      acRoaming: 0.55,
+      dcOwn: 0.66,
+      dcRoaming: 0.66,
+      ionityPrice: null,
+      ownNetworkKeywords: 'ChargeNow',
+      blockingFeeEnabled: false,
+      blockingFreeMinAC: 240,
+      blockingFreeMinDC: 60,
+      blockingFeePerMin: 0,
+      blockingFeeCap: 0,
+      notes: 'AC ab 0,55 € · DC ab 0,66 € · + 0,35 € einmalig pro Ladevorgang'
+    }
+  ];
+
+  const COMPARISON_TEMPLATES = [
     {
       name: 'EnBW mobility+ Tarif M',
       isCurrent: false,
@@ -791,25 +948,6 @@
       blockingFeePerMin: 0.10,
       blockingFeeCap: 12,
       notes: 'Für Viellader im EnBW-Netz (0,39 €/kWh)'
-    },
-    {
-      name: 'EWE Go (ohne Grundgebühr)',
-      isCurrent: false,
-      monthlyFee: 0,
-      includedKwh: 0,
-      startFee: 0,
-      acOwn: 0.52,
-      acRoaming: 0.62,
-      dcOwn: 0.52,
-      dcRoaming: 0.62,
-      ionityPrice: 0.62,
-      ownNetworkKeywords: 'EWE Go, EWE, McDonald',
-      blockingFeeEnabled: false,
-      blockingFreeMinAC: 240,
-      blockingFreeMinDC: 60,
-      blockingFeePerMin: 0,
-      blockingFeeCap: 0,
-      notes: 'Keine Grundgebühr, keine Blockiergebühr, fairer Roaming-Einheitspreis'
     },
     {
       name: 'Ionity Passport Motion',
@@ -888,25 +1026,6 @@
       notes: 'Für ADAC-Mitglieder ohne Grundgebühr'
     },
     {
-      name: 'Maingau EinfachStromLaden',
-      isCurrent: false,
-      monthlyFee: 0,
-      includedKwh: 0,
-      startFee: 0,
-      acOwn: 0.59,
-      acRoaming: 0.59,
-      dcOwn: 0.69,
-      dcRoaming: 0.69,
-      ionityPrice: 0.75,
-      ownNetworkKeywords: 'Maingau',
-      blockingFeeEnabled: true,
-      blockingFreeMinAC: 240,
-      blockingFreeMinDC: 60,
-      blockingFeePerMin: 0.10,
-      blockingFeeCap: 12,
-      notes: 'Günstiger für Maingau-Energiekunden (einfach Preise anpassen)'
-    },
-    {
       name: 'Fastned Gold Member',
       isCurrent: false,
       monthlyFee: 11.99,
@@ -927,18 +1046,20 @@
     }
   ];
 
-  function createDemoData() {
-    const uid = () => 'id_' + Math.random().toString(36).slice(2, 10);
-    const tariffs = [
-      { ...TARIFF_TEMPLATES[0], id: uid(), isCurrent: true }, // EnBW S
-      { ...TARIFF_TEMPLATES[3], id: uid(), isCurrent: true }, // EWE Go
-      { ...TARIFF_TEMPLATES[1], id: uid(), isCurrent: false }, // EnBW M
-      { ...TARIFF_TEMPLATES[2], id: uid(), isCurrent: false }, // EnBW L
-      { ...TARIFF_TEMPLATES[4], id: uid(), isCurrent: false }, // Ionity Motion
-      { ...TARIFF_TEMPLATES[5], id: uid(), isCurrent: false }, // Ionity Power
-      { ...TARIFF_TEMPLATES[6], id: uid(), isCurrent: false }, // Tesla
-      { ...TARIFF_TEMPLATES[7], id: uid(), isCurrent: false }, // Aral pulse
+  const TARIFF_TEMPLATES = [
+    ...MY_CHARGING_CARDS.map((c) => ({ ...c, isCurrent: false })),
+    ...COMPARISON_TEMPLATES
+  ];
+
+  function buildDefaultTariffs() {
+    return [
+      ...MY_CHARGING_CARDS.map((c) => ({ ...c, id: uid(), isCurrent: true })),
+      ...COMPARISON_TEMPLATES.map((c) => ({ ...c, id: uid(), isCurrent: false }))
     ];
+  }
+
+  function createDemoData() {
+    const tariffs = buildDefaultTariffs();
 
     const sessions = [
       { id: uid(), date: '2026-09-04', provider: 'EnBW mobility+', operator: 'EnBW', station: 'EnBW Ladepark Kamener Kreuz', chargeType: 'DC', kwh: 46.2, durationMin: 31, costEur: 27.26 },
@@ -1011,7 +1132,9 @@
     } catch (_) {}
   }
 
-  const uid = () => 'id_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+  function uid() {
+    return 'id_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+  }
 
   // =========================================================================
   // 3. FORMATTING HELPERS
@@ -1348,7 +1471,11 @@
     { name: 'Pfalzwerke', cpo: 'Pfalzwerke', patterns: [/pfalzwerke/i] },
     { name: 'Electroverse', cpo: 'Electroverse', patterns: [/electroverse/i, /octopus/i] },
     { name: 'Vattenfall InCharge', cpo: 'Vattenfall', patterns: [/vattenfall/i, /incharge/i] },
-    { name: 'Stadtwerke', cpo: 'Stadtwerke', patterns: [/stadtwerke/i, /swm/i, /tanke/i, /ladenetz/i] },
+    { name: 'Entega', cpo: 'Entega', patterns: [/entega/i] },
+    { name: 'ChargeNow', cpo: 'ChargeNow', patterns: [/chargenow/i] },
+    { name: 'Pump', cpo: 'Pump', patterns: [/\bpump\b/i] },
+    { name: 'Lidl / Kaufland', cpo: 'Lidl / Kaufland', patterns: [/\blidl\b/i, /\bkaufland\b/i] },
+    { name: 'Stadtwerke', cpo: 'Stadtwerke', patterns: [/stadtwerke/i, /\bswm\b/i, /tanke/i, /ladenetz/i] },
     { name: 'ChargePoint', cpo: 'ChargePoint', patterns: [/chargepoint/i] },
     { name: 'elli', cpo: 'elli', patterns: [/\belli\b/i, /volkswagen\s*group\s*charging/i] }
   ];
@@ -1714,7 +1841,10 @@
       const freeMin = isAC ? (Number(tariff.blockingFreeMinAC) || 240) : (Number(tariff.blockingFreeMinDC) || 60);
       const excess = Math.max(0, Number(session.durationMin) - freeMin);
       if (excess > 0) {
-        blockingFee = excess * (Number(tariff.blockingFeePerMin) || 0);
+        const ratePerMin = (!isAC && tariff.blockingFeePerMinDC !== undefined && tariff.blockingFeePerMinDC !== null)
+          ? Number(tariff.blockingFeePerMinDC)
+          : (Number(tariff.blockingFeePerMin) || 0);
+        blockingFee = excess * ratePerMin;
         const cap = Number(tariff.blockingFeeCap) || 0;
         if (cap > 0) blockingFee = Math.min(blockingFee, cap);
       }
@@ -2742,6 +2872,12 @@
   });
 
   // Tariffs tab controls
+  document.getElementById('btn-load-my-cards').addEventListener('click', () => {
+    state.tariffs = buildDefaultTariffs();
+    saveState();
+    renderAll();
+    showToast('Alle 10 Ladekarten als aktive Tarife + Vergleichstarife geladen!', 'success');
+  });
   document.getElementById('btn-new-tariff').addEventListener('click', () => openTariffModal(null));
   document.getElementById('tariff-template-select').addEventListener('change', (e) => {
     const idx = e.target.value;
