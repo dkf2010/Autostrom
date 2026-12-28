@@ -1334,6 +1334,7 @@
   function extractTextFromContentStream(streamStr, fontNameToCmap, fallbackCmap) {
     const lines = [];
     let currentFont = null;
+    let currentFontSize = 10;
     let currentLine = '';
     let lastY = null;
 
@@ -1343,24 +1344,27 @@
     while ((btMatch = btRe.exec(streamStr)) !== null) {
       const block = btMatch[1];
       // Tokenize font switches (/Name size Tf) and text operators inside BT..ET
-      const opRe = /\/([A-Za-z0-9_+-]+)\s+-?\d+(?:\.\d+)?\s+Tf|(\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]+>|\[[\s\S]*?\])\s*(Tj|TJ|'|" )|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(Td|TD)|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+Tm|(T\*)/g;
+      const opRe = /\/([A-Za-z0-9_+-]+)\s+(-?\d+(?:\.\d+)?)\s+Tf|(\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]+>|\[[\s\S]*?\])\s*(Tj|TJ|'|" )|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(Td|TD)|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+Tm|(T\*)/g;
       let m;
       while ((m = opRe.exec(block)) !== null) {
         if (m[1]) {
           currentFont = m[1];
-        } else if (m[13] === 'T*') {
+          const fs = Math.abs(parseFloat(m[2]));
+          if (fs > 0) currentFontSize = fs;
+        } else if (m[14] === 'T*') {
           if (currentLine.trim()) lines.push(currentLine.trim());
           currentLine = '';
-        } else if (m[6] === 'Td' || m[6] === 'TD') {
-          const dy = parseFloat(m[5]);
+        } else if (m[7] === 'Td' || m[7] === 'TD') {
+          const dx = parseFloat(m[5]);
+          const dy = parseFloat(m[6]);
           if (Math.abs(dy) > 2) {
             if (currentLine.trim()) lines.push(currentLine.trim());
             currentLine = '';
-          } else if (currentLine && !currentLine.endsWith(' ')) {
+          } else if (Math.abs(dx) > currentFontSize * 1.2 && currentLine && !currentLine.endsWith(' ')) {
             currentLine += ' ';
           }
-        } else if (m[12] !== undefined) {
-          const y = parseFloat(m[12]);
+        } else if (m[13] !== undefined) {
+          const y = parseFloat(m[13]);
           if (lastY !== null && Math.abs(y - lastY) > 2.5) {
             if (currentLine.trim()) lines.push(currentLine.trim());
             currentLine = '';
@@ -1368,10 +1372,10 @@
             currentLine += ' ';
           }
           lastY = y;
-        } else if (m[2]) {
+        } else if (m[3]) {
           const activeCmap = (currentFont && fontNameToCmap && fontNameToCmap.get(currentFont)) || fallbackCmap;
-          const token = m[2];
-          const op = (m[3] || '').trim();
+          const token = m[3];
+          const op = (m[4] || '').trim();
           if (op === "'" || op === '"') {
             if (currentLine.trim()) lines.push(currentLine.trim());
             currentLine = '';
@@ -1621,28 +1625,75 @@
     const vatRate = vatMatch ? parseGermanNumber(vatMatch[1]) / 100 : 0.19;
 
     const sessions = [];
-    // Match Event-Datum lines like: "2024/08/18 Energy fee 0.50 / kWh 7 kWh 19 3.47"
-    const rowRe = /(\d{4}[\/-]\d{2}[\/-]\d{2}|\d{2}\.\d{2}\.\d{4})\s+.*?(\d+(?:[.,]\d+)?)\s*kWh\b(?:.*?(\d+(?:[.,]\d{2}))\s*$)?/i;
-    for (const ln of lines) {
-      const m = ln.match(rowRe);
-      if (!m) continue;
+    // Support both single-line ("2024/08/18 Energy fee 0.50 / kWh 7 kWh 19 3.47")
+    // and multi-line ("2024/08/18" \n "Energy fee" \n "0.50 / kWh" \n "7 kWh" \n "19" \n "3.47") Tesla tables
+    const dateLineRe = /^(\d{4}[\/-]\d{2}[\/-]\d{2}|\d{2}\.\d{2}\.\d{4})\b/;
+    const singleRowRe = /(\d{4}[\/-]\d{2}[\/-]\d{2}|\d{2}\.\d{2}\.\d{4})\s+.*?(\d+(?:[.,]\d+)?)\s*kWh\b(?:.*?(\d+(?:[.,]\d{2}))\s*$)?/i;
+
+    for (let i = 0; i < lines.length; i++) {
+      const ln = lines[i];
       if (/^(Rechnungsdatum|Teilsumme|Gesamt)/i.test(ln)) continue;
-      const kwh = parseGermanNumber(m[2]);
-      if (!kwh || kwh <= 0 || kwh > 300) continue;
-      const netRow = m[3] ? parseGermanNumber(m[3]) : null;
-      const costEur = netRow !== null ? +(netRow * (1 + vatRate)).toFixed(2) : (grossTotal ?? +(kwh * 0.45).toFixed(2));
-      sessions.push({
-        id: uid(),
-        date: parseDateToIso(m[1]),
-        provider: 'Tesla',
-        operator: 'Tesla Supercharger',
-        station,
-        chargeType: isAC ? 'AC' : 'DC',
-        kwh: +kwh.toFixed(2),
-        durationMin: 25,
-        costEur,
-        sourceFile: fileName
-      });
+
+      // Case 1: single-line row
+      let m = ln.match(singleRowRe);
+      if (m) {
+        // Avoid matching unit price "0.50 / kWh" as kWh quantity; prefer the standalone quantity
+        const qtyMatches = [...ln.matchAll(/(?<!\/\s*)(\d+(?:[.,]\d+)?)\s*kWh\b/gi)];
+        const kwh = qtyMatches.length ? parseGermanNumber(qtyMatches[qtyMatches.length - 1][1]) : parseGermanNumber(m[2]);
+        if (kwh && kwh > 0 && kwh <= 300) {
+          const netRow = m[3] ? parseGermanNumber(m[3]) : null;
+          const costEur = netRow !== null ? +(netRow * (1 + vatRate)).toFixed(2) : (grossTotal ?? +(kwh * 0.45).toFixed(2));
+          sessions.push({
+            id: uid(),
+            date: parseDateToIso(m[1]),
+            provider: 'Tesla',
+            operator: 'Tesla Supercharger',
+            station,
+            chargeType: isAC ? 'AC' : 'DC',
+            kwh: +kwh.toFixed(2),
+            durationMin: 25,
+            costEur,
+            sourceFile: fileName
+          });
+          continue;
+        }
+      }
+
+      // Case 2: multi-line row (Original Tesla PDF: date on its own line, followed by description, unit price, kWh, tax, net total)
+      const dm = ln.match(dateLineRe);
+      if (dm && ln.trim().length <= 12) {
+        // Skip Rechnungsdatum value right after "Rechnungsdatum" label
+        if (i > 0 && /Rechnungsdatum/i.test(lines[i - 1])) continue;
+        const win = [];
+        for (let j = 1; j <= 6 && i + j < lines.length; j++) {
+          const nxt = lines[i + j];
+          if (dateLineRe.test(nxt) || /^(Teilsumme|Gesamtbetrag|Code)/i.test(nxt)) break;
+          win.push(nxt);
+        }
+        const kwhLine = win.find((w) => /^\d+(?:[.,]\d+)?\s*kWh$/i.test(w)) || win.find((w) => !/\/\s*kWh/i.test(w) && /(\d+(?:[.,]\d+)?)\s*kWh\b/i.test(w));
+        if (kwhLine) {
+          const km = kwhLine.match(/(\d+(?:[.,]\d+)?)\s*kWh\b/i);
+          const kwh = km ? parseGermanNumber(km[1]) : 0;
+          if (kwh > 0 && kwh <= 300) {
+            const netLine = [...win].reverse().find((w) => /^\d+(?:[.,]\d{2})$/.test(w));
+            const netRow = netLine ? parseGermanNumber(netLine) : null;
+            const costEur = netRow !== null ? +(netRow * (1 + vatRate)).toFixed(2) : (grossTotal ?? +(kwh * 0.45).toFixed(2));
+            sessions.push({
+              id: uid(),
+              date: parseDateToIso(dm[1]),
+              provider: 'Tesla',
+              operator: 'Tesla Supercharger',
+              station,
+              chargeType: isAC ? 'AC' : 'DC',
+              kwh: +kwh.toFixed(2),
+              durationMin: 25,
+              costEur,
+              sourceFile: fileName
+            });
+            i += win.length;
+          }
+        }
+      }
     }
 
     // If exactly 1 session and official Gesamtbetrag (EUR) is present, use exact Brutto invoice total
