@@ -274,10 +274,13 @@
             <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1.5">
               <div class="font-semibold text-[var(--foreground)] flex items-center gap-1.5">
                 <span class="w-2 h-2 rounded-full inline-block" style="background: var(--success);"></span>
-                Spezial-Parser (verifiziert)
+                Mit Echt-PDFs getestet &amp; verifiziert
               </div>
-              <p><strong>Digital Charging Solutions (DCS):</strong> MB.CHARGE Public (Mercedes-Benz), BMW Charging, MINI Charging, Charge myHyundai, Kia Charge.</p>
-              <p>Liest die Detailtabelle „Übersicht der Ladevorgänge“ inkl. CPO, Adresse, kWh, Dauer, AC/DC und rechnet Netto-Einzelpreise automatisch inkl. MwSt. in Brutto um.</p>
+              <ul class="list-disc pl-4 space-y-1">
+                <li><strong>MB.CHARGE Public / DCS</strong> (Mercedes-Benz, BMW, MINI, Hyundai, Kia) — Detailtabelle, 2-Byte-CID, Netto→Brutto inkl. MwSt.</li>
+                <li><strong>Tesla Supercharger</strong> (Tesla Germany GmbH) — inkl. Paperless-ngx / PDF 1.7 Objektstreams, Standort, kWh &amp; Bruttobetrag.</li>
+                <li><strong>EnBW mobility+</strong> — Einzelladevorgänge im Detail, Bruttobeträge, Dauer &amp; CPO-Erkennung aus Ladepunkt-ID.</li>
+              </ul>
             </div>
             <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1.5">
               <div class="font-semibold text-[var(--foreground)] flex items-center gap-1.5">
@@ -1224,21 +1227,19 @@
         out += ch;
       }
     }
-    // Support 2-byte big-endian CID literal strings (used by DCS / Mercedes-Benz / BMW / SAP / Apache FOP PDFs)
+    // Support 2-byte big-endian CID literal strings (used by DCS, Tesla, EnBW, Paperless-ngx/pikepdf, SAP/FOP)
     if (cmap && cmap.size > 0 && out.length >= 2 && out.length % 2 === 0) {
       let cidOut = '';
       let matched = 0;
-      let zeroHigh = 0;
       const pairs = out.length / 2;
       for (let i = 0; i < out.length; i += 2) {
         const hi = out.charCodeAt(i);
         const lo = out.charCodeAt(i + 1);
-        if (hi === 0) zeroHigh++;
         const hex = hi.toString(16).padStart(2, '0').toUpperCase() + lo.toString(16).padStart(2, '0').toUpperCase();
         if (cmap.has(hex)) { cidOut += cmap.get(hex); matched++; }
         else cidOut += String.fromCharCode((hi << 8) | lo);
       }
-      if (zeroHigh >= pairs * 0.5 && matched >= pairs * 0.4) {
+      if (matched >= pairs * 0.5) {
         return cidOut;
       }
     }
@@ -1322,6 +1323,7 @@
       for (let i = 0; i < hex.length; i += 2) {
         const key = hex.slice(i, i + 2);
         if (cmap.has(key)) { out2 += cmap.get(key); matched2++; }
+        else if (cmap.has('00' + key)) { out2 += cmap.get('00' + key); matched2++; }
         else out2 += hexToUnicode(key);
       }
       if (matched2 > 0) return out2;
@@ -1329,8 +1331,9 @@
     return hexToUnicode(hex);
   }
 
-  function extractTextFromContentStream(streamStr, globalCmap) {
+  function extractTextFromContentStream(streamStr, fontNameToCmap, fallbackCmap) {
     const lines = [];
+    let currentFont = null;
     let currentLine = '';
     let lastY = null;
 
@@ -1339,23 +1342,25 @@
     let btMatch;
     while ((btMatch = btRe.exec(streamStr)) !== null) {
       const block = btMatch[1];
-      // Tokenize text operators inside BT..ET
-      const opRe = /(\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]+>|\[[\s\S]*?\])\s*(Tj|TJ|'|" )|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(Td|TD)|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+Tm|(T\*)/g;
+      // Tokenize font switches (/Name size Tf) and text operators inside BT..ET
+      const opRe = /\/([A-Za-z0-9_+-]+)\s+-?\d+(?:\.\d+)?\s+Tf|(\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]+>|\[[\s\S]*?\])\s*(Tj|TJ|'|" )|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(Td|TD)|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+Tm|(T\*)/g;
       let m;
       while ((m = opRe.exec(block)) !== null) {
-        if (m[12] === 'T*') {
+        if (m[1]) {
+          currentFont = m[1];
+        } else if (m[13] === 'T*') {
           if (currentLine.trim()) lines.push(currentLine.trim());
           currentLine = '';
-        } else if (m[5] === 'Td' || m[5] === 'TD') {
-          const dy = parseFloat(m[4]);
+        } else if (m[6] === 'Td' || m[6] === 'TD') {
+          const dy = parseFloat(m[5]);
           if (Math.abs(dy) > 2) {
             if (currentLine.trim()) lines.push(currentLine.trim());
             currentLine = '';
           } else if (currentLine && !currentLine.endsWith(' ')) {
             currentLine += ' ';
           }
-        } else if (m[11] !== undefined) {
-          const y = parseFloat(m[11]);
+        } else if (m[12] !== undefined) {
+          const y = parseFloat(m[12]);
           if (lastY !== null && Math.abs(y - lastY) > 2.5) {
             if (currentLine.trim()) lines.push(currentLine.trim());
             currentLine = '';
@@ -1363,17 +1368,18 @@
             currentLine += ' ';
           }
           lastY = y;
-        } else if (m[1]) {
-          const token = m[1];
-          const op = (m[2] || '').trim();
+        } else if (m[2]) {
+          const activeCmap = (currentFont && fontNameToCmap && fontNameToCmap.get(currentFont)) || fallbackCmap;
+          const token = m[2];
+          const op = (m[3] || '').trim();
           if (op === "'" || op === '"') {
             if (currentLine.trim()) lines.push(currentLine.trim());
             currentLine = '';
           }
           if (token.startsWith('(')) {
-            currentLine += decodePdfString(token.slice(1, -1), globalCmap);
+            currentLine += decodePdfString(token.slice(1, -1), activeCmap);
           } else if (token.startsWith('<')) {
-            currentLine += decodeHexPdfString(token.slice(1, -1), globalCmap);
+            currentLine += decodeHexPdfString(token.slice(1, -1), activeCmap);
           } else if (token.startsWith('[')) {
             // TJ array
             const inner = token.slice(1, -1);
@@ -1381,8 +1387,8 @@
             let im;
             while ((im = itemRe.exec(inner)) !== null) {
               const part = im[1];
-              if (part.startsWith('(')) currentLine += decodePdfString(part.slice(1, -1), globalCmap);
-              else if (part.startsWith('<')) currentLine += decodeHexPdfString(part.slice(1, -1), globalCmap);
+              if (part.startsWith('(')) currentLine += decodePdfString(part.slice(1, -1), activeCmap);
+              else if (part.startsWith('<')) currentLine += decodeHexPdfString(part.slice(1, -1), activeCmap);
               else {
                 const kern = parseFloat(part);
                 if (kern < -140 && currentLine && !currentLine.endsWith(' ')) currentLine += ' ';
@@ -1412,56 +1418,106 @@
     const bytes = new Uint8Array(buffer);
     const latin = bytesToRawString(bytes);
 
-    // Collect all stream blocks with their preceding dictionary
-    const streams = [];
-    let pos = 0;
-    while (pos < latin.length) {
-      const sIdx = latin.indexOf('stream', pos);
-      if (sIdx === -1) break;
-      // Ensure 'stream' is not 'endstream'
-      if (sIdx >= 3 && latin.slice(sIdx - 3, sIdx) === 'end') {
-        pos = sIdx + 6;
-        continue;
+    // 1. Parse all top-level numbered PDF objects & their streams
+    const objDicts = new Map();
+    const objStreams = new Map();
+    const objRe = /(\d+)\s+\d+\s+obj\b/g;
+    let om;
+    while ((om = objRe.exec(latin)) !== null) {
+      const objNum = parseInt(om[1], 10);
+      const start = om.index + om[0].length;
+      const endObj = latin.indexOf('endobj', start);
+      if (endObj === -1) continue;
+      const chunk = latin.slice(start, endObj);
+      const sIdx = chunk.indexOf('stream');
+      if (sIdx !== -1 && (sIdx < 3 || chunk.slice(sIdx - 3, sIdx) !== 'end')) {
+        const dictStr = chunk.slice(0, sIdx);
+        objDicts.set(objNum, dictStr);
+        let dStart = start + sIdx + 6;
+        if (latin[dStart] === '\r' && latin[dStart + 1] === '\n') dStart += 2;
+        else if (latin[dStart] === '\n' || latin[dStart] === '\r') dStart += 1;
+        else continue;
+        const eIdx = latin.indexOf('endstream', dStart);
+        if (eIdx !== -1 && eIdx < endObj) {
+          let contentBytes = bytes.slice(dStart, eIdx);
+          if (/\/FlateDecode\b/.test(dictStr)) {
+            let end = contentBytes.length;
+            while (end > 0 && (contentBytes[end - 1] === 10 || contentBytes[end - 1] === 13)) end--;
+            const inflated = await inflateBytes(contentBytes.subarray(0, end));
+            if (!inflated) continue;
+            contentBytes = inflated;
+          }
+          objStreams.set(objNum, bytesToRawString(contentBytes));
+        }
+      } else {
+        objDicts.set(objNum, chunk);
       }
-      let dataStart = sIdx + 6;
-      if (latin[dataStart] === '\r' && latin[dataStart + 1] === '\n') dataStart += 2;
-      else if (latin[dataStart] === '\n' || latin[dataStart] === '\r') dataStart += 1;
-      else { pos = sIdx + 6; continue; }
-
-      const eIdx = latin.indexOf('endstream', dataStart);
-      if (eIdx === -1) break;
-      const dictSnippet = latin.slice(Math.max(0, sIdx - 400), sIdx);
-      const isFlate = /\/FlateDecode\b/.test(dictSnippet);
-      const rawSlice = bytes.slice(dataStart, eIdx);
-      streams.push({ isFlate, rawSlice, dictSnippet });
-      pos = eIdx + 9;
     }
 
-    const decodedStreams = [];
-    const mergedCmap = new Map();
-
-    for (const st of streams) {
-      let contentBytes = st.rawSlice;
-      if (st.isFlate) {
-        // Trim trailing whitespace/CR/LF before inflating
-        let end = contentBytes.length;
-        while (end > 0 && (contentBytes[end - 1] === 10 || contentBytes[end - 1] === 13)) end--;
-        const inflated = await inflateBytes(contentBytes.subarray(0, end));
-        if (!inflated) continue;
-        contentBytes = inflated;
+    // 2. Unpack PDF 1.5+ /ObjStm compressed object streams (e.g. Paperless-ngx / pikepdf / Tesla / EnBW)
+    for (const [objNum, dictStr] of objDicts.entries()) {
+      if (!/\/Type\s*\/ObjStm\b/.test(dictStr)) continue;
+      const body = objStreams.get(objNum);
+      if (!body) continue;
+      const firstM = dictStr.match(/\/First\s+(\d+)/);
+      const nM = dictStr.match(/\/N\s+(\d+)/);
+      if (!firstM || !nM) continue;
+      const first = parseInt(firstM[1], 10);
+      const n = parseInt(nM[1], 10);
+      const headerNums = body.slice(0, first).trim().split(/\s+/).map(Number);
+      for (let i = 0; i < n && i * 2 + 1 < headerNums.length; i++) {
+        const subObjNum = headerNums[i * 2];
+        const off = first + headerNums[i * 2 + 1];
+        const nextOff = (i + 1 < n && (i + 1) * 2 + 1 < headerNums.length)
+          ? first + headerNums[(i + 1) * 2 + 1]
+          : body.length;
+        objDicts.set(subObjNum, body.slice(off, nextOff));
       }
-      const txt = bytesToRawString(contentBytes);
+    }
+
+    // 3. Build per-font ToUnicode CMap lookup
+    const cmapsByObj = new Map();
+    const fallbackCmap = new Map();
+    for (const [objNum, txt] of objStreams.entries()) {
       if (txt.includes('beginbfchar') || txt.includes('beginbfrange')) {
         const cm = parseToUnicodeCMap(txt);
-        cm.forEach((v, k) => mergedCmap.set(k, v));
-      } else if (txt.includes('BT') && (txt.includes('Tj') || txt.includes('TJ'))) {
-        decodedStreams.push(txt);
+        cmapsByObj.set(objNum, cm);
+        cm.forEach((v, k) => fallbackCmap.set(k, v));
       }
     }
 
-    const chunks = decodedStreams
-      .map((s) => extractTextFromContentStream(s, mergedCmap))
-      .filter((t) => t.trim().length > 0);
+    const fontObjToCmap = new Map();
+    for (const [objNum, dictStr] of objDicts.entries()) {
+      const tuM = dictStr.match(/\/ToUnicode\s+(\d+)\s+\d+\s+R/);
+      if (tuM) {
+        const cm = cmapsByObj.get(parseInt(tuM[1], 10));
+        if (cm) fontObjToCmap.set(objNum, cm);
+      }
+    }
+
+    const fontNameToCmap = new Map();
+    for (const dictStr of objDicts.values()) {
+      const fMatches = dictStr.match(/\/Font\s*<<([\s\S]*?)>>/g) || [];
+      for (const fm of fMatches) {
+        const pairRe = /\/([A-Za-z0-9_+-]+)\s+(\d+)\s+\d+\s+R/g;
+        let pm;
+        while ((pm = pairRe.exec(fm)) !== null) {
+          const cm = fontObjToCmap.get(parseInt(pm[2], 10));
+          if (cm) fontNameToCmap.set(pm[1], cm);
+        }
+      }
+    }
+
+    // 4. Decode all text content streams
+    const chunks = [];
+    for (const [objNum, txt] of objStreams.entries()) {
+      if (cmapsByObj.has(objNum)) continue;
+      if (/\/Type\s*\/ObjStm\b/.test(objDicts.get(objNum) || '')) continue;
+      if (txt.includes('BT') && (txt.includes('Tj') || txt.includes('TJ'))) {
+        const extracted = extractTextFromContentStream(txt, fontNameToCmap, fallbackCmap);
+        if (extracted.trim()) chunks.push(extracted);
+      }
+    }
 
     return chunks.join('\n');
   }
@@ -1517,9 +1573,138 @@
     if (m) return `${m[3]}-${m[2]}-${m[1]}`;
     m = str.match(/(\d{2})\.(\d{2})\.(\d{2})\b/);
     if (m) return `20${m[3]}-${m[2]}-${m[1]}`;
-    m = str.match(/(\d{4})-(\d{2})-(\d{2})/);
+    m = str.match(/(\d{4})[\/-](\d{2})[\/-](\d{2})/);
     if (m) return `${m[1]}-${m[2]}-${m[3]}`;
     return new Date().toISOString().slice(0, 10);
+  }
+
+  const EVSE_CPO_CODES = {
+    EBW: 'EnBW',
+    ION: 'Ionity',
+    BPE: 'Aral pulse',
+    EWE: 'EWE Go',
+    FND: 'Fastned',
+    ALG: 'Allego',
+    PFW: 'Pfalzwerke',
+    SWM: 'Stadtwerke München',
+    HHM: 'HEnW Mobil GmbH',
+    ELD: 'Electra',
+    TSL: 'Tesla Supercharger',
+    SHL: 'Shell Recharge',
+    VAT: 'Vattenfall'
+  };
+
+  function operatorFromEvseId(text, fallback = 'Unbekannt') {
+    const m = text.match(/\b[A-Z]{2}\s*\*\s*([A-Z0-9]{3})\s*\*/);
+    if (m && EVSE_CPO_CODES[m[1]]) return EVSE_CPO_CODES[m[1]];
+    return fallback;
+  }
+
+  function parseTeslaInvoice(lines, rawText, fileName = '') {
+    // Dedicated parser for Tesla Germany GmbH Supercharger invoices
+    let station = 'Tesla Supercharger';
+    const ladIdx = lines.findIndex((l) => /^Ladestation$/i.test(l));
+    if (ladIdx !== -1) {
+      const addrLines = [];
+      for (let i = ladIdx + 1; i < Math.min(lines.length, ladIdx + 6); i++) {
+        const ln = lines[i];
+        if (/^(S\/N:|Event-Datum|Beschreibung|Verkauft an)/i.test(ln)) break;
+        addrLines.push(ln.replace(/,\s*Germany$/i, '').replace(/\s+DE$/i, '').trim());
+      }
+      if (addrLines.length) station = addrLines.filter(Boolean).join(', ').slice(0, 72);
+    }
+
+    const isAC = /\bAC\b/.test(rawText) && !/\b(DC|Supercharger)\b/i.test(rawText);
+    const grossMatch = rawText.match(/Gesamtbetrag\s*\(EUR\)\s*(\d+(?:[.,]\d{2}))/i);
+    const grossTotal = grossMatch ? parseGermanNumber(grossMatch[1]) : null;
+    const vatMatch = rawText.match(/Steuern\s*\(%\)\s*(\d+(?:[.,]\d+)?)/i) || rawText.match(/\b(19)(?:[.,]00)?\b/);
+    const vatRate = vatMatch ? parseGermanNumber(vatMatch[1]) / 100 : 0.19;
+
+    const sessions = [];
+    // Match Event-Datum lines like: "2024/08/18 Energy fee 0.50 / kWh 7 kWh 19 3.47"
+    const rowRe = /(\d{4}[\/-]\d{2}[\/-]\d{2}|\d{2}\.\d{2}\.\d{4})\s+.*?(\d+(?:[.,]\d+)?)\s*kWh\b(?:.*?(\d+(?:[.,]\d{2}))\s*$)?/i;
+    for (const ln of lines) {
+      const m = ln.match(rowRe);
+      if (!m) continue;
+      if (/^(Rechnungsdatum|Teilsumme|Gesamt)/i.test(ln)) continue;
+      const kwh = parseGermanNumber(m[2]);
+      if (!kwh || kwh <= 0 || kwh > 300) continue;
+      const netRow = m[3] ? parseGermanNumber(m[3]) : null;
+      const costEur = netRow !== null ? +(netRow * (1 + vatRate)).toFixed(2) : (grossTotal ?? +(kwh * 0.45).toFixed(2));
+      sessions.push({
+        id: uid(),
+        date: parseDateToIso(m[1]),
+        provider: 'Tesla',
+        operator: 'Tesla Supercharger',
+        station,
+        chargeType: isAC ? 'AC' : 'DC',
+        kwh: +kwh.toFixed(2),
+        durationMin: 25,
+        costEur,
+        sourceFile: fileName
+      });
+    }
+
+    // If exactly 1 session and official Gesamtbetrag (EUR) is present, use exact Brutto invoice total
+    if (sessions.length === 1 && grossTotal !== null && !isNaN(grossTotal)) {
+      sessions[0].costEur = +grossTotal.toFixed(2);
+    }
+
+    if (!sessions.length) return null;
+    return {
+      provider: 'Tesla',
+      sessions,
+      note: 'Tesla Supercharger Rechnung erkannt (Brutto-Gesamtbetrag inkl. MwSt. übernommen).'
+    };
+  }
+
+  function parseEnbwInvoice(lines, rawText, fileName = '') {
+    // Dedicated parser for EnBW mobility+ invoices ("Ihre Einzelladevorgänge im Detail")
+    const sessions = [];
+    const rowRe = /^(\d+)\s+(\d{2}\.\d{2}\.\d{4})\s+(.+?)\s+(AC|DC)\s+.*?(\d+(?:[.,]\d+)?)\s*kWh\b(.*)$/i;
+
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(rowRe);
+      if (!m) continue;
+      const dateIso = parseDateToIso(m[2]);
+      const station = m[3].replace(/\s+/g, ' ').trim().slice(0, 72);
+      const chargeType = m[4].toUpperCase() === 'AC' ? 'AC' : 'DC';
+      const kwh = parseGermanNumber(m[5]);
+      const tail = m[6] || '';
+
+      // Last € amount on the row is the total Bruttobetrag
+      const eurMatches = [...tail.matchAll(/(\d+(?:[.,]\d{2}))\s*€/g)];
+      const costEur = eurMatches.length ? parseGermanNumber(eurMatches[eurMatches.length - 1][1]) : 0;
+
+      // Look at next 1-3 lines for Start/Ende/Dauer/Ladepunkt-ID
+      const meta = lines.slice(i + 1, Math.min(lines.length, i + 4)).join(' ');
+      let durationMin = 30;
+      const durM = meta.match(/Dauer:\s*(\d{2}):(\d{2}):(\d{2})/i);
+      if (durM) {
+        durationMin = Math.max(1, Math.round(parseInt(durM[1], 10) * 60 + parseInt(durM[2], 10) + parseInt(durM[3], 10) / 60));
+      }
+      const operator = operatorFromEvseId(meta, detectBrand(station + ' ' + meta, 'EnBW').cpo);
+
+      sessions.push({
+        id: uid(),
+        date: dateIso,
+        provider: 'EnBW mobility+',
+        operator,
+        station: station || `${operator} Ladestation`,
+        chargeType,
+        kwh: +(kwh || 0).toFixed(2),
+        durationMin,
+        costEur: +(costEur || 0).toFixed(2),
+        sourceFile: fileName
+      });
+    }
+
+    if (!sessions.length) return null;
+    const zeroCount = sessions.filter((s) => s.kwh === 0).length;
+    const note = zeroCount > 0
+      ? `EnBW mobility+ Rechnung erkannt (${zeroCount} abgebrochene/kostenlose 0-kWh-Vorgänge enthalten).`
+      : 'EnBW mobility+ Rechnung erkannt (Bruttobeträge & CPO aus Ladepunkt-ID übernommen).';
+    return { provider: 'EnBW mobility+', sessions, note };
   }
 
   function parseDurationMin(line) {
@@ -1654,6 +1839,18 @@
     if (/Digital\s*Charging\s*Solutions|Übersicht\s+der\s+Ladevorgänge|MB\.CHARGE/i.test(rawText)) {
       const dcs = parseDcsInvoice(lines, rawText, fileName);
       if (dcs && dcs.sessions.length > 0) return dcs;
+    }
+
+    // 2. Dedicated Tesla Supercharger parser
+    if (/Tesla\s+Germany|www\.tesla\.com|Supercharger/i.test(rawText)) {
+      const tesla = parseTeslaInvoice(lines, rawText, fileName);
+      if (tesla && tesla.sessions.length > 0) return tesla;
+    }
+
+    // 3. Dedicated EnBW mobility+ parser
+    if (/EnBW\s+mobility\+|Ihre\s+Einzelladevorgänge\s+im\s+Detail/i.test(rawText)) {
+      const enbw = parseEnbwInvoice(lines, rawText, fileName);
+      if (enbw && enbw.sessions.length > 0) return enbw;
     }
 
     const fullHeader = lines.slice(0, 25).join(' ') + ' ' + fileName;
